@@ -32,6 +32,15 @@ for (const file of ['release.yml', 'release-with-pypi.yml', 'release-app.yml']) 
   })
 }
 
+test('Pages defaults to one commit and forwards an explicit zero for full history', () => {
+  const pages = parseWorkflow(read('.github/workflows/pages.yml'))
+  const depth = pages.on.workflow_call.inputs['fetch-depth']
+  assert.equal(depth?.type, 'number')
+  assert.equal(depth.default, 1)
+  const checkout = pages.jobs.build.steps.find(step => step.uses?.startsWith('actions/checkout@'))
+  assert.equal(checkout.with['fetch-depth'], '${{ inputs.fetch-depth }}')
+})
+
 test('Pages owns the release refresh and limits deployment permissions to the deploy job', () => {
   const release = parseWorkflow(read('.github/workflows/release.yml'))
   assert.ok(!release.jobs.pages)
@@ -51,11 +60,23 @@ test('Pages owns the release refresh and limits deployment permissions to the de
   assert.equal(deploy.steps.find(step => step.id === 'retry').if, "steps.deployment.outcome == 'failure'")
 })
 
-test('the classifier, release gate and build jobs have read-only access', () => {
-  const changes = parseWorkflow(read('.github/workflows/changes.yml'))
+test('CI runs product jobs directly and skips only the local Changesets branch on PRs', () => {
+  const ci = parseWorkflow(read('examples/ci.yml'))
+  assert.equal(ci.name, 'ci')
+  assert.deepEqual(ci.on, { pull_request: null, push: { branches: ['main'] } })
+  assert.deepEqual(ci.concurrency, {
+    group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+    'cancel-in-progress': true,
+  })
+  assert.deepEqual(Object.keys(ci.jobs), ['unit'])
+  assert.ok(ci.jobs.unit.steps.some(step => step.run === 'pnpm test'))
+  assert.equal(ci.jobs.unit.if,
+    "github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository")
+})
+
+test('the release gate and build jobs have read-only access', () => {
   const release = parseWorkflow(read('.github/workflows/release.yml'))
   const build = parseWorkflow(read('.github/workflows/build-distributions.yml'))
-  assert.deepEqual(changes.permissions, { contents: 'read' })
   assert.deepEqual(build.permissions, { contents: 'read' })
   assert.deepEqual(release.permissions, {})
   for (const name of ['gate', 'version-pr', 'tag', 'rubygems-build', 'pypi-build']) {

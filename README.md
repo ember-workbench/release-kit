@@ -10,11 +10,12 @@ GitHub Pages uses a separate workflow.
 
 | Goal | Files in the consumer repository |
 | --- | --- |
-| Check version PRs | [ci.yml](examples/ci.yml) and, for multiple jobs, [tests.yml](examples/tests.yml) |
+| Skip product tests on version PRs | A job condition in your own [ci.yml](examples/ci.yml) |
 | Publish releases | [release.yml](examples/release.yml) and an existing `ci.yml` |
 | Deploy a site | [pages.yml](examples/pages.yml) and a site build command |
 
-The release workflow uses the results of CI. The [version PR check](#ci-and-the-version-pr) is optional.
+The consumer repository controls CI. The kit uses the result of `ci.yml` on `main`.
+Each repository decides whether to [skip product tests on version PRs](#ci-and-the-version-pr).
 Pages can run independently of CI and releases.
 
 The kit requires GitHub.com. Each caller needs the full commit SHA of a revision in `ember-workbench/release-kit`.
@@ -40,58 +41,57 @@ The [desktop app example](examples/release-app.yml) uses manual tags.
 4. Name the workflow in `.github/workflows/ci.yml` `ci`.
 5. Configure CI to run on every push to `main`.
 6. Give each push to `main` a unique concurrency group, as in [ci.yml](examples/ci.yml).
-7. Add all required checks to CI, including health checks.
+7. Include each check that must block a release in `ci.yml`.
 8. Copy the release example for your targets to `.github/workflows/release.yml`.
 9. Declare the [release targets](#consumer-settings) under `jobs.release.with`.
 10. Replace each `RELEASE_KIT_SHA` in the callers with the same full kit commit SHA.
 11. Configure [trusted publishing](#registry-setup) for each registry you use.
 
 The caller uses `workflows: [ci]` to start the release workflow after CI finishes.
-The release gate checks the latest CI run for that exact push to `main`.
-A missing, cancelled or failed run blocks the release. The gate checks only `ci.yml`.
+The release gate checks only the latest `ci.yml` run for that exact push to `main`.
+A missing, cancelled or failed run blocks the release.
 
 If changesets remain after CI passes on the latest commit on `main`, the release App opens or updates the version PR.
 
 ## CI and the version PR
 
-| Event | Result |
+Each consumer repository selects its product tests. The kit uses the CI result to control releases.
+
+### Skip product tests on the version branch
+
+The [CI example](examples/ci.yml) reserves `changeset-release/main` for version PRs in the consumer repository.
+It uses this optional condition on the product job.
+
+```yaml
+if: >-
+  github.head_ref != 'changeset-release/main' ||
+  github.event.pull_request.head.repo.full_name != github.repository
+```
+
+| Event | Result in the example |
 | --- | --- |
-| Ordinary PR | CI runs the full test suite. |
-| Version PR | The optional version PR check can let CI skip product tests. |
-| Push to `main` | Full CI runs after every push, including a version PR merge. The release gate checks that commit. |
-| Push of a `v*` tag | The kit checks the version and CI result for the tagged commit. The publishing jobs then build and verify the artifacts. |
+| PR from the local version branch | GitHub skips the product job regardless of the author or files that changed. |
+| Other PR, including a fork with the same branch name | GitHub runs the product job. |
+| Push to `main`, including a version PR merge | Full CI runs. Each push has a separate concurrency group. |
 
-### When CI can skip product tests
-
-The version PR check requires a PR from `changeset-release/main` to `main` in the same repository.
-It uses a read-only token to compare the author's App client ID with `RELEASE_APP_CLIENT_ID`.
-Only release jobs use the private key.
-
-The check examines the changes in the merge that GitHub prepares for the PR.
-It permits these changes only.
-
-- Version changes in package and desktop app manifests.
-- Changes to dependency ranges that refer to new internal package versions, including ranges in private examples.
-- Updates to changelogs.
-- Removal of changesets that Changesets used.
-
-All public npm packages and the desktop app must move to the same new version.
-An inconsistent set of versions in a PR that changes only release metadata fails the check.
-Changes to source files, workflows, the lockfile or other manifest fields require full CI.
-CI also runs all tests if the check cannot verify the App or the changes.
-
-Without a release caller, the check looks for public packages under `packages/*`.
-If it cannot verify this layout, CI runs all tests.
+Each new push to a PR cancels its previous CI run.
+The condition applies only to the job that contains it.
+Independent workflows keep their own triggers and conditions.
 
 ### How the kit creates a version tag
 
 By default, you create the version tag manually.
-With `automatic-tags: true`, the kit checks the version PR merge again after full CI passes.
-It compares the PR author with the App identity from the token step.
-If the author and changes pass both checks, the release App creates the version tag.
+With `automatic-tags: true`, the kit checks the merged commit after full CI passes.
+The PR must come from the release App and merge the local version branch into `main`.
+The kit compares the PR author with the App identity from the token step.
+
+The kit permits version changes, matching internal dependency updates, changelog updates and removal of consumed changesets.
+All public npm packages and the desktop app must move to the same new version.
+Changes to source files, workflows, the lockfile or unrelated manifest fields block automatic tagging.
+
+If these checks pass, the release App creates the version tag.
 The tag push starts publication for the selected release targets.
 
-If the merge includes product changes, the kit cannot create the tag automatically.
 For manual tagging, the commit must belong to `main` and pass CI.
 
 1. Review the changes in the release commit.
@@ -99,30 +99,6 @@ For manual tagging, the commit must belong to `main` and pass CI.
 3. Push the tag to GitHub.
 
 For example, the kit accepts `v1.2.3` for version `1.2.3` after it verifies the commit and CI result.
-
-### Configure the version PR check
-
-The [CI example](examples/ci.yml) applies one decision to the full test suite.
-Each new push to a PR cancels the previous CI run for that PR.
-Each push to `main` has its own concurrency group, so later pushes cannot cancel its CI run.
-The version PR check needs only read access to repository contents.
-The example includes the triggers, concurrency groups and `CI result` job.
-
-1. Save the example as `.github/workflows/ci.yml`.
-2. Replace `RELEASE_KIT_SHA` with the full kit commit SHA.
-3. For one job, replace `jobs.tests.uses` with the existing `runs-on` and `steps` fields.
-4. For multiple jobs, move the jobs and matrices into [tests.yml](examples/tests.yml) under `.github/workflows/`.
-5. If `tests.yml` needs secrets, declare them under `on.workflow_call.secrets`.
-6. Pass each declared secret by name from `jobs.tests.secrets` in `ci.yml`.
-7. Require `CI result` in branch protection.
-8. Check any rules that refer to individual job names.
-
-The `needs` and `if` fields in `jobs.tests` control when the suite runs.
-A single job can run directly in `ci.yml` without `tests.yml`.
-The version PR check must succeed.
-If the check requests tests, `CI result` requires those tests to pass.
-Otherwise, `CI result` requires CI to skip those tests.
-A failed check, missing decision, cancellation or unexpected skip causes `CI result` to fail.
 
 ### Retrying a release
 
@@ -258,12 +234,15 @@ Use this tool only in a temporary directory of distribution files.
 
 The [Pages workflow](.github/workflows/pages.yml) needs a pnpm workspace and a site build command.
 The default command is `pnpm build:pages`. The default output directory is `_site`.
+By default, the workflow fetches one commit from `main`.
+Some site builds use `git describe` to select source files from a version tag.
 
 1. Copy [pages.yml](examples/pages.yml) to `.github/workflows/pages.yml`.
 2. Replace `RELEASE_KIT_SHA` with the full kit commit SHA.
 3. Set the path filters for the site.
 4. If necessary, set `build`, `directory` or `node-version` under `jobs.pages.with`.
-5. To check the site URL after deployment, set `verify: true`.
+5. If the build needs all Git history and tags, set `fetch-depth: 0` under `jobs.pages.with`.
+6. To check the site URL after deployment, set `verify: true`.
 
 The example deploys from `main` on matching pushes, manual runs and successful releases from version tags.
 A version PR update cannot trigger a deployment.

@@ -23,5 +23,4 @@ These terms apply to the [Ember Workbench release kit](README.md).
 | reusable workflow | A GitHub Actions workflow that another workflow can call with inputs and secrets. |
 | trusted publishing | A registry uses the identity of a workflow to authorize publication without a permanent registry token. |
 | version PR | The PR from `changeset-release/main` to `main` that updates versions and changelogs. |
-| version PR check | The optional check that verifies the release App and the changes in a version PR before CI skips product tests. |
 | version tag | A Git tag such as `v1.2.3` that identifies the commit to publish. |
