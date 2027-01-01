@@ -1,0 +1,10 @@
+name: Build Workbench PyPI distributions
+description: Build the configured source distributions and wheels and keep unpublished versions.
+outputs:
+  publish:
+    description: Whether there are new distributions to publish.
+  path:
+    description: Directory containing the unpublished distributions.
+runs:
+  using: node24
+  main: index.mjs

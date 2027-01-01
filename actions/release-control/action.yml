@@ -1,0 +1,29 @@
+name: Control Workbench releases
+description: Verify exact-commit CI, identify approved version PRs and create immutable tags.
+inputs:
+  app-slug:
+    description: Authenticated App slug from the token step, required when tagging.
+  operation:
+    description: Run check or tag.
+    default: check
+  token:
+    description: GitHub token with read access for the release checks.
+    required: true
+  tag-token:
+    description: Release App token with contents write permission, used only to create a tag.
+  sha:
+    description: Commit to tag, as returned by the check operation.
+outputs:
+  ready:
+    description: Whether ci.yml passed on the exact main push.
+  app-runners:
+    description: Validated runner matrix for app builds.
+  sha:
+    description: The verified commit SHA.
+  version-pr:
+    description: The merged version PR number, when the verified commit came from that PR.
+  pending-changesets:
+    description: Whether the verified main commit contains pending Changesets.
+runs:
+  using: node24
+  main: index.mjs

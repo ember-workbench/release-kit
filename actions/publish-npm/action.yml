@@ -1,0 +1,32 @@
+name: Publish Workbench npm packages
+description: Install-check and publish the consumer's npm packages with its publishing credentials.
+inputs:
+  build:
+    description: Run the consumer's configured npm build command before packing.
+    default: 'false'
+  dry-run:
+    description: Pack and check the tarballs without publishing.
+    default: 'false'
+  npm-token:
+    description: Optional npm token fallback for packages without trusted publishing configured.
+runs:
+  using: composite
+  steps:
+    - name: Build packages
+      if: inputs.build == 'true'
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/build.mjs"
+    - name: Verify and publish tarballs
+      shell: bash
+      env:
+        DRY_RUN: ${{ inputs.dry-run }}
+        NODE_AUTH_TOKEN: ${{ inputs.npm-token }}
+      run: |
+        set -euo pipefail
+        args=(--verify-install)
+        case "$DRY_RUN" in
+          true) args+=(--dry-run) ;;
+          false) ;;
+          *) echo '::error::dry-run must be true or false'; exit 1 ;;
+        esac
+        node "$GITHUB_ACTION_PATH/publish.mjs" "${args[@]}"

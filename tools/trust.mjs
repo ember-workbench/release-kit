@@ -3,9 +3,9 @@
 // Set release.yml of this repo as the trusted publisher of each npm package, or lock the
 // packages so that no token can publish them.
 //
-//   node scripts/release-kit/trust.mjs                     dry run: print the plan
-//   node scripts/release-kit/trust.mjs --yes               set trust on npm
-//   node scripts/release-kit/trust.mjs --lockdown [--yes]  "Require 2FA and disallow tokens"
+//   node /path/to/release-kit/tools/trust.mjs                     dry run: print the plan
+//   node /path/to/release-kit/tools/trust.mjs --yes               set trust on npm
+//   node /path/to/release-kit/tools/trust.mjs --lockdown [--yes]  "Require 2FA and disallow tokens"
 //
 //   --all              also the packages whose latest version came through OIDC (trust is
 //                      most likely set on them already). With --lockdown: also the packages
@@ -13,29 +13,30 @@
 //   --only a,b         only these package names
 //   --env NAME         name a GitHub environment in the npm trust (default: none)
 //
-// Part of the Ember Workbench release kit (see README.md next to this file). Run it on your
+// Part of the Ember Workbench release kit (see the project README). Run it on your
 // laptop: it needs npm 11.15.0 or later, your npm login and 2FA. The first call asks for 2FA.
 // On the npm page, choose to skip 2FA for the next 5 minutes. npm lets about 80 packages
 // through one window, with 2 seconds between calls, so the script waits 2 seconds.
 //
-// It also prints what to fill in on PyPI and RubyGems.org for the names in release-kit.json:
+// It also prints what to fill in on PyPI and RubyGems.org for the names in release workflow:
 // neither has a command for it.
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  findRoot,
+  npmWorkspace,
+  publicPackages,
+  readConfig,
+} from '../lib/config.mjs'
+import { pypiLatest, rubygemsLatest } from '../lib/distribution-registry.mjs'
+import { npmLatest } from '../lib/registry.mjs'
+import {
   ENVIRONMENT,
   NPM_TRUST_MIN,
   WORKFLOW,
   compareVersions,
-  findRoot,
-  npmLatest,
-  npmWorkspace,
-  publicPackages,
-  pypiLatest,
-  readConfig,
-  rubygemsLatest,
 } from './registry.mjs'
 
 /** The window of one 2FA skip: about 80 packages, with 2 seconds between calls. */
@@ -106,10 +107,11 @@ export function registryForms(config, { pypi = new Map(), rubygems = new Map() }
         ? `RubyGems ${name}: add a trusted publisher at https://rubygems.org/gems/${name}/trusted_publishers`
         : `RubyGems ${name}: not on RubyGems.org. Add a pending trusted publisher at https://rubygems.org/profile/oidc/pending_trusted_publishers`,
       `  ${exists ? '' : `Gem name: ${name}   `}Repository owner: ${owner}   Repository name: ${repo}   Workflow filename: ${WORKFLOW}   Environment: ${ENVIRONMENT}`,
+      '  Workflow Repository Owner: ember-workbench   Workflow Repository Name: release-kit',
     )
     if (!exists && !config.rubygemsOwner)
       lines.push(
-        '  release-kit.json needs "rubygemsOwner": the ID of your account. RubyGems.org creates a new gem only for the owner that the workflow names.',
+        '  release workflow needs "rubygems-owner": the ID of your account. RubyGems.org creates a new gem only for the owner that the workflow names.',
       )
   }
   return lines
@@ -129,7 +131,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
   const root = findRoot(process.cwd())
   if (!root) {
-    console.error('trust: no release-kit.json in this folder or above it')
+    console.error('trust: no release workflow in this folder or above it')
     process.exit(2)
   }
   const config = readConfig(root)

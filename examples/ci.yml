@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Supersede older PR revisions, but test every main commit to completion.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    uses: ember-workbench/release-kit/.github/workflows/changes.yml@RELEASE_KIT_SHA
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.run-tests == 'true'
+    uses: ./.github/workflows/tests.yml
+
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the selected checks to pass
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_TESTS: ${{ needs.changes.outputs.run-tests }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          case "$CHANGES:$RUN_TESTS:$TESTS" in
+            success:true:success) echo "Product tests passed" ;;
+            success:false:skipped) echo "Verified version-only PR" ;;
+            *) echo "::error::Unexpected CI results ($CHANGES, $RUN_TESTS, $TESTS)" && exit 1 ;;
+          esac

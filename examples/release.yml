@@ -1,0 +1,28 @@
+# Save as .github/workflows/release.yml in the consuming repository.
+# Replace RELEASE_KIT_SHA with the full commit SHA of the reusable workflow.
+name: release
+
+on:
+  workflow_run:
+    workflows: [ci]
+    branches: [main]
+    types: [completed]
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  release:
+    uses: ember-workbench/release-kit/.github/workflows/release.yml@RELEASE_KIT_SHA
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      pull-requests: read
+      id-token: write
+    with:
+      npm: true
+      automatic-tags: true
+    secrets:
+      release-app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

@@ -1,0 +1,48 @@
+# Save as .github/workflows/release.yml in the consuming repository.
+# Replace RELEASE_KIT_SHA with the full commit SHA of the reusable workflow.
+name: release
+
+on:
+  workflow_run:
+    workflows: [ci]
+    branches: [main]
+    types: [completed]
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  release:
+    uses: ember-workbench/release-kit/.github/workflows/release.yml@RELEASE_KIT_SHA
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      pull-requests: read
+      id-token: write
+    with:
+      npm: true
+      automatic-tags: true
+      node-version: '22'
+      legal-files: LICENSE
+      pypi: |
+        python/ledger-core     ledger-py-core
+        python/ledger-django   ledger-django
+        python/ledger-fastapi  ledger-fastapi
+      rubygems: ruby/ledger-rails ledger-rails
+      rubygems-owner: '257293' # Replace with your numeric ID or omit for existing gems.
+    secrets:
+      release-app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  pypi:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.pypi-artifact != '' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: ember-workbench/release-kit/actions/publish-pypi@RELEASE_KIT_SHA
+        with:
+          artifact: ${{ needs.release.outputs.pypi-artifact }}

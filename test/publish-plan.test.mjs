@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { decide, preflight, publishAll, publishOrder, stageRequired, succeeded } from '../publish-plan.mjs'
+import { decide, preflight, publishAll, publishOrder, stageRequired, succeeded } from '../actions/publish-npm/publish-plan.mjs'
 
 const pkg = (name, version, deps = {}, extra = {}) => ({
   dir: name.split('/').pop(),

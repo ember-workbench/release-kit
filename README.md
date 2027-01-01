@@ -1,264 +1,304 @@
-# The Ember Workbench release kit
+# Ember Workbench release kit
 
-Each package of the Workbench tools publishes through OIDC trusted publishing. This kit gives
-each tool repo the same release workflow and the same scripts. Until trust is set on a package,
-an [optional token](#optional-npm-token-fallback) can publish it.
+The kit provides reusable workflows for GitHub Actions.
+Each consumer repository controls its tests and selects its release targets in `.github/workflows/release.yml`.
+GitHub Pages uses a separate workflow.
 
-This repository is the source. Each Workbench repo vendors a copy at `scripts/release-kit/`
-and defines its own `release-kit.json` at the root. Make shared changes here and then refresh
-the consumer copies.
+[Glossary](GLOSSARY.md) · [Release notes](CHANGELOG.md)
 
-## When is a package done
+## Choose what to adopt
 
-A package is done when all four are true:
+| Goal | Files in the consumer repository |
+| --- | --- |
+| Check version PRs | [ci.yml](examples/ci.yml) and, for multiple jobs, [tests.yml](examples/tests.yml) |
+| Publish releases | [release.yml](examples/release.yml) and an existing `ci.yml` |
+| Deploy a site | [pages.yml](examples/pages.yml) and a site build command |
 
-1. Trust is set. The registry names the consuming repository and the workflow `release.yml` as the
-   trusted publisher.
-2. The latest version came through OIDC. It has provenance (npm) or an attestation (PyPI,
-   RubyGems.org).
-3. No token can publish it. On npm, the package has "Require two-factor authentication and
-   disallow tokens". On PyPI and RubyGems.org, no API token has a scope for it.
-4. No token is stored. The repo and its environments have no `NPM_TOKEN`, `PYPI_TOKEN` or
-   `RUBYGEMS_API_KEY` secret, and `bootstrap-publish.yml` is gone.
+The release workflow uses the results of CI. The [version PR check](#ci-and-the-version-pr) is optional.
+Pages can run independently of CI and releases.
 
-`audit.mjs` checks rule 2 and the files of rule 4. With a token that can read secrets, it also
-checks the secrets. Rules 1 and 3 are not visible from outside: `npm trust list <package>` shows
-the trust of a package. The audit reports `NPM_TOKEN` as a failure of rule 4.
+The kit requires GitHub.com. Each caller needs the full commit SHA of a revision in `ember-workbench/release-kit`.
+The reusable workflows use `job.workflow_sha` to load the kit's Actions from that revision.
 
-## An app with no npm package
+## Set up releases
 
-A repo with no public npm package, such as an Electron and PWA app, uses the `app` key and no
-`npm` key:
+### Before you start
 
-```json
-{
-  "repo": "ember-workbench/kiln",
-  "app": {
-    "version": "app/package.json",
-    "build": "pnpm package:desktop",
-    "artifacts": "desktop/out/make/**/*",
-    "os": ["macos-latest"]
-  }
-}
+- A pnpm workspace with a `packageManager` field and a lockfile in Git.
+- A `main` branch and a Changesets configuration for `pnpm changeset version`.
+- A GitHub App with write access to **Contents** and **Pull requests**.
+- A release target of `npm`, `app` or both. PyPI and RubyGems are optional additional targets.
+
+The [npm](examples/release.yml) and [multi-registry](examples/release-with-pypi.yml) examples enable automatic tagging.
+The [desktop app example](examples/release-app.yml) uses manual tags.
+
+### Configure the consumer repository
+
+1. Install the release App in the consumer repository.
+2. Set the repository or organization variable `RELEASE_APP_CLIENT_ID` to the App client ID.
+3. Store the App private key in the secret `RELEASE_APP_PRIVATE_KEY`.
+4. Name the workflow in `.github/workflows/ci.yml` `ci`.
+5. Configure CI to run on every push to `main`.
+6. Give each push to `main` a unique concurrency group, as in [ci.yml](examples/ci.yml).
+7. Add all required checks to CI, including health checks.
+8. Copy the release example for your targets to `.github/workflows/release.yml`.
+9. Declare the [release targets](#consumer-settings) under `jobs.release.with`.
+10. Replace each `RELEASE_KIT_SHA` in the callers with the same full kit commit SHA.
+11. Configure [trusted publishing](#registry-setup) for each registry you use.
+
+The caller uses `workflows: [ci]` to start the release workflow after CI finishes.
+The release gate checks the latest CI run for that exact push to `main`.
+A missing, cancelled or failed run blocks the release. The gate checks only `ci.yml`.
+
+If changesets remain after CI passes on the latest commit on `main`, the release App opens or updates the version PR.
+
+## CI and the version PR
+
+| Event | Result |
+| --- | --- |
+| Ordinary PR | CI runs the full test suite. |
+| Version PR | The optional version PR check can let CI skip product tests. |
+| Push to `main` | Full CI runs after every push, including a version PR merge. The release gate checks that commit. |
+| Push of a `v*` tag | The kit checks the version and CI result for the tagged commit. The publishing jobs then build and verify the artifacts. |
+
+### When CI can skip product tests
+
+The version PR check requires a PR from `changeset-release/main` to `main` in the same repository.
+It uses a read-only token to compare the author's App client ID with `RELEASE_APP_CLIENT_ID`.
+Only release jobs use the private key.
+
+The check examines the changes in the merge that GitHub prepares for the PR.
+It permits these changes only.
+
+- Version changes in package and desktop app manifests.
+- Changes to dependency ranges that refer to new internal package versions, including ranges in private examples.
+- Updates to changelogs.
+- Removal of changesets that Changesets used.
+
+All public npm packages and the desktop app must move to the same new version.
+An inconsistent set of versions in a PR that changes only release metadata fails the check.
+Changes to source files, workflows, the lockfile or other manifest fields require full CI.
+CI also runs all tests if the check cannot verify the App or the changes.
+
+Without a release caller, the check looks for public packages under `packages/*`.
+If it cannot verify this layout, CI runs all tests.
+
+### How the kit creates a version tag
+
+By default, you create the version tag manually.
+With `automatic-tags: true`, the kit checks the version PR merge again after full CI passes.
+It compares the PR author with the App identity from the token step.
+If the author and changes pass both checks, the release App creates the version tag.
+The tag push starts publication for the selected release targets.
+
+If the merge includes product changes, the kit cannot create the tag automatically.
+For manual tagging, the commit must belong to `main` and pass CI.
+
+1. Review the changes in the release commit.
+2. Create a tag on that commit with the prefix `v` and the release version.
+3. Push the tag to GitHub.
+
+For example, the kit accepts `v1.2.3` for version `1.2.3` after it verifies the commit and CI result.
+
+### Configure the version PR check
+
+The [CI example](examples/ci.yml) applies one decision to the full test suite.
+Each new push to a PR cancels the previous CI run for that PR.
+Each push to `main` has its own concurrency group, so later pushes cannot cancel its CI run.
+The version PR check needs only read access to repository contents.
+The example includes the triggers, concurrency groups and `CI result` job.
+
+1. Save the example as `.github/workflows/ci.yml`.
+2. Replace `RELEASE_KIT_SHA` with the full kit commit SHA.
+3. For one job, replace `jobs.tests.uses` with the existing `runs-on` and `steps` fields.
+4. For multiple jobs, move the jobs and matrices into [tests.yml](examples/tests.yml) under `.github/workflows/`.
+5. If `tests.yml` needs secrets, declare them under `on.workflow_call.secrets`.
+6. Pass each declared secret by name from `jobs.tests.secrets` in `ci.yml`.
+7. Require `CI result` in branch protection.
+8. Check any rules that refer to individual job names.
+
+The `needs` and `if` fields in `jobs.tests` control when the suite runs.
+A single job can run directly in `ci.yml` without `tests.yml`.
+The version PR check must succeed.
+If the check requests tests, `CI result` requires those tests to pass.
+Otherwise, `CI result` requires CI to skip those tests.
+A failed check, missing decision, cancellation or unexpected skip causes `CI result` to fail.
+
+### Retrying a release
+
+| Condition | Action | Result |
+| --- | --- | --- |
+| CI failed or stopped early. | Rerun `ci.yml` on the same commit. | A later commit cannot authorize an earlier release. |
+| Tag creation failed. | Rerun the release workflow that followed CI. | The kit keeps a matching tag. A tag on a different commit stops the run. |
+| npm staged a package. | Approve or reject the package on npm before another attempt. | The registry resolves the pending publication. |
+| Publication failed. | Rerun **all jobs in the original tag run**. | The kit checks CI again and identifies versions that still need publication. |
+| Only Pages failed. | Rerun Pages from `main`. | The release result stays the same. |
+
+If the tag already exists, another run of the release workflow after CI cannot trigger a new tag push.
+
+## Release targets
+
+| Input | Result |
+| --- | --- |
+| `npm` | The kit builds the workspace and packs unpublished versions. It tests the tarballs together, publishes those tarballs and creates a GitHub release. |
+| `pypi` | The kit builds wheels and source distributions. The kit saves only new versions in an artifact. The caller publishes those files and creates attestations. |
+| `rubygems` | A read-only job builds the gems and selects unpublished versions. A separate job signs and publishes those gems. |
+| `app` | The kit builds the desktop app on each specified runner. It creates attestations and attaches the files to the GitHub release. |
+
+### Registry setup
+
+Each registry needs a trusted publisher for the consumer repository.
+
+| Registry | Workflow file | Environment | Additional requirements |
+| --- | --- | --- | --- |
+| [npm](https://docs.npmjs.com/trusted-publishers/#troubleshooting) | `release.yml` in the consumer repository | None | The caller and the publishing job need `id-token: write`. The optional `npm-token` secret provides a fallback. |
+| [PyPI](https://docs.pypi.org/trusted-publishers/troubleshooting/#reusable-workflows-on-github) | `release.yml` in the consumer repository | `release` | The caller needs a `pypi` job with `needs: release` and `id-token: write`. |
+| [RubyGems](https://guides.rubygems.org/trusted-publishing/#using-reusable-workflows) | `release.yml` in `ember-workbench/release-kit` | `release` | For a pending trusted publisher, `rubygems-owner` must contain the numeric account ID of the owner. |
+
+For PyPI, the kit checks the job dependency. The consumer repository controls the upload steps.
+The [multi-registry example](examples/release-with-pypi.yml) passes `needs.release.outputs.pypi-artifact` to the `publish-pypi` Action.
+If all versions exist on PyPI, the caller skips the upload job.
+Repositories without Python packages can omit this job.
+
+### Consumer settings
+
+The caller declares all release targets under `jobs.release.with`.
+The local tools read literal values from the YAML file. They cannot evaluate GitHub Actions expressions.
+
+#### npm
+
+The [npm example](examples/release.yml) enables automatic tagging.
+
+```yaml
+with:
+  npm: true
+  automatic-tags: true
 ```
 
-The `v*` tag must be on `main` and must be `v` and the `version` of `app.version`. Another tag
-does not release. The `app` job builds on each `os`, attests each file, and attaches the files
-to the GitHub release. The job runs in the `release` environment. The template gives no secret
-to the build step: to sign the app, add the signing secrets to that environment and to the
-template.
+All public npm packages and the desktop app share one version tag.
+Python packages and Ruby gems can have independent versions.
 
-## When is an app done
+#### Multiple registries
 
-An app is done when both are true:
+Each line under `pypi` or `rubygems` contains a directory and a registry name.
+Spaces separate the fields. A third field on a RubyGems line can replace the default gemspec filename, `<name>.gemspec`.
+The kit ignores directories that you omit from these lists.
 
-1. Each file of the release has a build provenance attestation. Verify a file with
-   `gh attestation verify <file> --repo <owner/name>`.
-2. No token is stored. The only secrets are the signing secrets of the app, and they are in the
-   protected `release` environment.
-
-## The files
-
-| File                    | What it does                                                                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `release-kit.mjs`       | Writes `.github/workflows/release.yml` from the template. `--check` fails when the repo is not current. `--from` copies the kit. |
-| `templates/release.yml` | The one release workflow: the version PR, the npm job, and the optional PyPI and RubyGems jobs.                            |
-| `publish.mjs`           | Publishes each npm package that is not on the registry: `pnpm pack`, then `npm publish --provenance`. Stages it when npm requires a stage. |
-| `publish-plan.mjs`      | The decisions of `publish.mjs`: the order, the preflight, and what to skip after a failure.                                |
-| `unpublished.mjs`       | Keeps only the built sdists, wheels and gems that PyPI or RubyGems.org do not have.                                        |
-| `trust.mjs`             | Sets trust on each npm package (dry run by default). Prints the PyPI and RubyGems.org forms. `--lockdown` disallows tokens.  |
-| `claim.mjs`             | Claims a new npm name with a 0.0.0 stub from your laptop, then sets trust. It replaces `bootstrap-publish.yml`.            |
-| `audit.mjs`             | Shows how the latest version of each package was published. `--check` fails when a package is not done.                    |
-| `registry.mjs`          | The shared parts: `release-kit.json`, the packages of a repo, and the registry queries.                                    |
-
-The tests and workflow fixtures live in `test/`. Run `npm test` from this repository.
-
-## The settings: release-kit.json
-
-```json
-{
-  "repo": "ember-workbench/ember-lattice",
-  "node": "24.11.1",
-  "npm": { "packages": "packages/*", "tag": "fixed", "legalFiles": ["LICENSE.md", "NOTICE"] },
-  "pages": false,
-  "prebuild": "(cd wasm/ironcalc-wasi && rustup toolchain install) && pnpm prepack:native",
-  "pypi": [{ "dir": "python/lattice-grid", "name": "lattice-grid" }],
-  "rubygems": [{ "dir": "ruby/lattice-grid", "name": "lattice-grid" }]
-}
+```yaml
+with:
+  npm: true
+  automatic-tags: true
+  node-version: '22'
+  legal-files: LICENSE
+  pypi: |
+    python/ledger-core     ledger-py-core
+    python/ledger-django   ledger-django
+    python/ledger-fastapi  ledger-fastapi
+  rubygems: ruby/ledger-rails ledger-rails
+  rubygems-owner: '257293' # Replace with your numeric ID or omit for existing gems.
 ```
 
-| Key              | Default        | Meaning                                                                                              |
-| ---------------- | -------------- | ---------------------------------------------------------------------------------------------------- |
-| `repo`           | (required)     | `owner/name` on GitHub. The trusted publishers name it.                                              |
-| `node`           | `"24"`         | The Node version of the jobs.                                                                        |
-| `npm`            | none           | The npm packages. A repo needs `npm`, `app` or both. With no `npm`, release.yml has no npm job.      |
-| `npm.packages`   | (required)     | The folder of the npm packages, and `/*`. Each folder with a public `package.json` publishes.        |
-| `npm.tag`        | `"fixed"`      | The `v*` tag must be the version of each public package. Only `fixed` is supported.                  |
-| `npm.build`      | `"pnpm build"` | The build before the publish.                                                                        |
-| `npm.legalFiles` | none           | The files that each tarball must have, such as the licence and the notices of ported code.           |
-| `pages`          | `false`        | After the npm publish, start `pages.yml` on `main`. With no `npm`, it starts after the app job.      |
-| `prebuild`       | none           | A command that runs before the PyPI and RubyGems builds, after `pnpm install`.                       |
-| `pypi`           | none           | The Python packages: the folder with `pyproject.toml`, and the PyPI name.                            |
-| `rubygems`       | none           | The gems: the folder, the gem name, and `gemspec` when the file is not `<name>.gemspec`.             |
-| `app`            | none           | An app with files for the GitHub release, and no npm package. See "An app with no npm package".     |
-| `app.version`    | (required)     | The `package.json` of the app. The `v*` tag must be `v` and its `version`.                           |
-| `app.build`      | (required)     | The command that builds the app files, after `pnpm install`.                                         |
-| `app.artifacts`  | (required)     | A glob of the files to attach to the GitHub release, such as `desktop/out/make/**/*`.               |
-| `app.os`         | `["ubuntu-latest"]` | The runners of the app job. The job runs once on each.                                          |
-| `rubygemsOwner`  | none           | The ID of the RubyGems.org account that owns a new gem. A new gem cannot publish without it.         |
+#### Desktop app
 
-The versions of the Python packages and the gems are not tied to the `v*` tag. A release builds
-them, and publishes only a version that the registry does not have. With nothing new, the
-publish job does not run.
+The [desktop app example](examples/release-app.yml) uses the `release` environment and manual tags.
 
-## Adopt the kit in a repo
-
-1. Write `release-kit.json` at the root.
-2. Copy the kit and write the workflow:
-
-   ```bash
-   node /path/to/release-kit/release-kit.mjs --from /path/to/release-kit
-   ```
-
-   For a remote source, use the raw GitHub URL with a commit SHA or release tag in place
-   of `REF`: `https://raw.githubusercontent.com/ember-workbench/release-kit/REF/`.
-   `--from` without a source uses the standalone repository’s `main` branch.
-3. Delete `.github/workflows/bootstrap-publish.yml`, `scripts/publish.mjs`,
-   `scripts/publish-plan.mjs` and `scripts/publish-plan.test.mjs`.
-4. Set the `release` script of `package.json` to `pnpm build && node scripts/release-kit/publish.mjs`.
-5. Add `scripts/release-kit/` and `.github/workflows/release.yml` to `.prettierignore`, and
-   `scripts/release-kit/**` to the lint ignores. A formatter that changes the copy makes the
-   check fail.
-6. Add a test that runs the check, for example `scripts/release-kit.test.mjs`:
-
-   ```js
-   import assert from 'node:assert/strict'
-   import { test } from 'node:test'
-   import { fileURLToPath } from 'node:url'
-   import { check } from './release-kit/release-kit.mjs'
-
-   test('the release kit is current', () => {
-     assert.deepEqual(check(fileURLToPath(new URL('..', import.meta.url))), [])
-   })
-   ```
-
-## Set trust (on your laptop)
-
-`npm trust` needs npm 11.15.0 or later, your npm login and 2FA.
-
-```bash
-node scripts/release-kit/trust.mjs           # dry run: read the list
-node scripts/release-kit/trust.mjs --yes     # set trust
+```yaml
+with:
+  app: true
+  node-version: '24.11.1'
+  app-build: pnpm package:desktop
+  app-artifacts: desktop/out/Kiln-*
+  app-os: macos-latest
 ```
 
-The script skips each package whose latest version came through OIDC: trust is set on it. Use
-`--all` to include them. The first call asks for 2FA. On the npm page, choose to skip 2FA for
-the next 5 minutes. npm lets about 80 packages through one window, so the script waits 2 seconds
-between calls. Use `--only a,b` to split a long list.
+#### Release inputs
 
-A new trust setting expires after 2 days if no publish uses it. So set trust at most 2 days before
-you push the release tag. A package can have up to 10 trusted publishers. See them with
-`npm trust list <package>`. Remove one with `npm trust revoke <package> --id <id>`.
+| Input | Meaning | Default |
+| --- | --- | --- |
+| `repo` | Repository name in `owner/name` format. Local tools read the GitHub URL of `origin` if you omit this input. | Consumer repository |
+| `node-version` | Node.js version | `'24'` |
+| `automatic-tags` | Create a version tag after a verified version PR merge passes CI. | `false` |
+| `npm` | Publish public npm packages. | `false` |
+| `npm-packages` | Path pattern for npm packages | `packages/*` |
+| `npm-tag` | Version rule for public npm packages. The kit supports only `fixed`. | `fixed` |
+| `npm-build` | Command to build npm packages | `pnpm build` |
+| `legal-files` | Required filenames in each npm tarball, separated by spaces | None |
+| `pypi` | List of Python packages | None |
+| `rubygems` | List of Ruby gems | None |
+| `rubygems-owner` | RubyGems account ID | None |
+| `prebuild` | Command to run before each Python or Ruby build | None |
+| `app` | Build a desktop app. | `false` |
+| `app-version` | Path to the desktop app manifest | `app/package.json` |
+| `app-os` | Runner names, separated by spaces | `ubuntu-latest` |
+| `app-build` | Command to build the desktop app | Required for desktop apps |
+| `app-artifacts` | File pattern for the desktop app artifacts | Required for desktop apps |
 
-For PyPI and RubyGems.org, the script prints the values to fill in on each site. A name that is
-not published yet gets a pending publisher. The environment is `release`.
+### Local tools
 
-RubyGems.org creates a gem through a pending publisher only when the workflow names the account
-that owns it. Put the ID of your account in `rubygemsOwner`, then run `release-kit.mjs`. The ID is
-on the page of your pending trusted publishers. It is also in
-`https://rubygems.org/api/v1/gems/<a gem of yours>/owners.json`. Use the ID, not the handle: a
-handle can change. The key of the release still pushes the gems that exist.
+These commands assume that the kit and consumer repository share a parent directory.
+Changes to npm settings require npm 11.15.0 or later, an npm login and two-factor authentication.
 
-## Claim a new npm name
+1. Run `npm ci` in the kit directory.
+2. Go to the root of the consumer repository.
+3. Run the command for your task.
 
-npm cannot set trust before a package exists. Before the version PR that adds the package
-merges, run:
+| Task | Command | Result |
+| --- | --- | --- |
+| Check publishing history | `node ../release-kit/tools/audit.mjs --check` | The audit reports packages that need attention. |
+| Preview trusted publisher settings | `node ../release-kit/tools/trust.mjs` | The tool lists proposed changes. |
+| Preview a new npm name | `node ../release-kit/tools/claim.mjs @scope/new-package` | The tool shows how it will claim the name. |
 
-```bash
-node scripts/release-kit/claim.mjs @scope/name           # dry run
-node scripts/release-kit/claim.mjs @scope/name --yes
-```
+With `--yes`, `trust.mjs` changes npm settings.
+With `--yes`, `claim.mjs` publishes a placeholder package, configures trusted publishing and deprecates the placeholder.
 
-The script publishes a 0.0.0 stub from your laptop with 2FA, sets trust, deprecates the stub, and
-sets "Require 2FA and disallow tokens". The tag release then publishes the first real version
-through OIDC. A new PyPI project or gem needs no stub: add a pending publisher, then release.
+**Caution** — [unpublished.mjs](tools/unpublished.mjs) deletes files for versions that the registry already contains.
+Use this tool only in a temporary directory of distribution files.
 
-When the repo has an `NPM_TOKEN` secret, the tag release can publish a new name
-with the token, and no stub is necessary. Set trust after that release.
+## GitHub Pages
 
-## Lock down
+The [Pages workflow](.github/workflows/pages.yml) needs a pnpm workspace and a site build command.
+The default command is `pnpm build:pages`. The default output directory is `_site`.
 
-After the release through OIDC, refuse each token publish on npm:
+1. Copy [pages.yml](examples/pages.yml) to `.github/workflows/pages.yml`.
+2. Replace `RELEASE_KIT_SHA` with the full kit commit SHA.
+3. Set the path filters for the site.
+4. If necessary, set `build`, `directory` or `node-version` under `jobs.pages.with`.
+5. To check the site URL after deployment, set `verify: true`.
 
-```bash
-node scripts/release-kit/trust.mjs --lockdown          # dry run
-node scripts/release-kit/trust.mjs --lockdown --yes    # npm access set mfa=publish <package>
-```
+The example deploys from `main` on matching pushes, manual runs and successful releases from version tags.
+A version PR update cannot trigger a deployment.
+A registry failure blocks only the deployment that follows the release.
+A deployment failure does not change the release result.
 
-Without `--all`, the script locks only the packages whose latest version came through OIDC.
-After the lockdown, a token cannot rescue a broken release. Fix the workflow and rerun the tag
-release. `publish.mjs` skips versions the registry already has. Revoke the fallback npm token
-after all packages that use it are locked down.
+The workflow uses the `github-pages` environment.
+If deployment fails, the workflow waits 60 seconds before one more attempt.
 
-On PyPI and RubyGems.org, revoke each API token with a scope for the packages. In GitHub, delete
-each `NPM_TOKEN`, `PYPI_TOKEN` and `RUBYGEMS_API_KEY` secret, and the `npm-bootstrap`
-environment.
+### Deploy independently of releases
 
-## Optional npm token fallback
+The example includes a trigger for successful releases. You can disable this trigger if the site has an independent schedule.
 
-The npm job reads a consumer's optional `NPM_TOKEN` secret. npm tries OIDC first. A repository
-administrator can manage the fallback secret separately while trusted publishing is configured.
+1. Remove `on.workflow_run` from the Pages caller.
+2. Set `jobs.pages.if` to `github.ref == 'refs/heads/main'`.
 
-## Audit
+Pages now runs only for matching pushes to `main` and manual runs on `main`.
 
-```bash
-node scripts/release-kit/audit.mjs --check                       # in a consuming repo
-node audit.mjs --family /path/to/family.json --local ~/dev        # in the kit repo
-node audit.mjs --family /path/to/family.json --github --secrets --json audit.json
-```
+## Repository layout
 
-## Change the kit
+| Directory | Contents |
+| --- | --- |
+| [`.github/workflows/`](.github/workflows/) | CI, release, distribution build and Pages workflows |
+| [`actions/`](actions/) | Action definitions and code |
+| [`lib/`](lib/) | Configuration and registry code |
+| [`tools/`](tools/) | Local publishing tools |
+| [`examples/`](examples/) | Example callers and product tests |
 
-1. Change the source and its tests in this repository.
+### Test the kit
+
+The working directory must be the root of the kit repository.
+
+1. Run `npm ci`.
 2. Run `npm test`.
-3. After merging, select a commit SHA or release tag for consumers to adopt.
-4. In each adopting Workbench repo, run `node scripts/release-kit/release-kit.mjs --from "$KIT_SOURCE"`
-   with `KIT_SOURCE` set to the pinned raw URL or a local checkout. Review and commit the new
-   copy and generated workflow, then run `node scripts/release-kit/release-kit.mjs --check`.
 
-Do not rename `release.yml`. Each trusted publisher names the file, so a rename breaks each
-one at the same time. The check refuses a repo with no `release.yml`.
+The test report shows how many tests passed or failed.
 
-## Add a tool
-
-Copy the kit to the repo, write `release-kit.json`, and claim each npm name. Add the tool to
-the Workbench repo catalog and pass the catalog to `audit.mjs --family` to include it in fleet
-audits. The audit uses the `ember-workbench` organization unless you pass `--owner`.
-
-## License
-
-The license is included here to travel with vendored copies of the kit.
-
-```text
-MIT License
-
-Copyright (c) 2027 Ember Workbench
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+[MIT license](LICENSE)
