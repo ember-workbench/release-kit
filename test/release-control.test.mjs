@@ -153,9 +153,13 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.equal(execute('success', 'main', 'workflow_run').status, 0)
   assert.match(readFileSync(output, 'utf8'), /^pending-changesets=false$/m)
   assert.match(readFileSync(output, 'utf8'), /^version-pr=42$/m)
-  const autoTag = slug => execute('success', 'main', 'workflow_run', {
-    INPUT_OPERATION: 'tag', INPUT_SHA: commit, 'INPUT_TAG-TOKEN': 'write', 'INPUT_APP-SLUG': slug,
+  const autoTag = (slug, verified = commit) => execute('success', 'main', 'workflow_run', {
+    INPUT_OPERATION: 'tag', INPUT_SHA: verified, 'INPUT_TAG-TOKEN': 'write', 'INPUT_APP-SLUG': slug,
   })
+  const wrongCommit = autoTag('versioner', other)
+  assert.equal(wrongCommit.status, 1)
+  assert.match(wrongCommit.stderr, /must match the verified main run/)
+  assert.doesNotMatch(wrongCommit.stdout, /Created tag/)
   for (const slug of ['', 'other']) {
     const denied = autoTag(slug)
     assert.equal(denied.status, 1)
@@ -175,6 +179,9 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.equal(execute('success', 'main', 'workflow_run').status, 0)
   assert.match(readFileSync(output, 'utf8'), /^pending-changesets=false$/m)
   assert.equal(execute('success').status, 0, 'an older green tag may still be retried')
+  git('update-ref', 'refs/remotes/origin/main', commit + '^')
+  assert.equal(execute('success').status, 1, 'a tag outside main cannot publish')
+  assert.equal(readFileSync(output, 'utf8'), '')
 })
 
 test('the PyPI contract checks the job dependency without inspecting upload steps', () => {

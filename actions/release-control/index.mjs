@@ -3,8 +3,8 @@ import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { CONFIG, npmWorkspace, parseWorkflow, publicPackages, readConfig } from '../../lib/config.mjs'
-import { checkReleaseDiff, versionPRApp } from '../../lib/version-pr.mjs'
+import { CONFIG, parseWorkflow, readConfig } from '../../lib/config.mjs'
+import { checkReleaseDiff, releaseVersion, versionPRApp } from '../../lib/version-pr.mjs'
 
 export async function verifyMainCI(request, { repo, sha }) {
   const query = new URLSearchParams({ branch: 'main', event: 'push', head_sha: sha, per_page: '100' })
@@ -43,17 +43,6 @@ export async function createVersionTag(request, { repo, sha, version }) {
     throw new Error(`${name} already points to ${target.sha}, not ${sha}`)
   }
   return false
-}
-
-export function releaseVersion(config, root) {
-  const versions = publicPackages(npmWorkspace(config, { root })).map(({ manifest }) => manifest.version)
-  if (config.app) versions.push(JSON.parse(readFileSync(join(root, config.app.version), 'utf8')).version)
-  const [version] = versions
-  if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?$/.test(version ?? '') ||
-      versions.some(value => value !== version)) {
-    throw new Error('All public packages and the configured app must share one release version')
-  }
-  return version
 }
 
 function githubRequest(base, token) {

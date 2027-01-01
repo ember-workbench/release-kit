@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { checkReleaseDiff, isReleaseOnly } from '../lib/version-pr.mjs'
+import { checkReleaseDiff, isReleaseOnly, releaseVersion } from '../lib/version-pr.mjs'
 
 test('only version and matching internal range changes qualify as release metadata', () => {
   const core = 'packages/core/package.json'
@@ -50,10 +50,22 @@ test('automatic tagging requires a shared new version and rejects product change
   const base = commit()
   write('packages/a', { name: 'a', version: '1.1.0' })
   const partial = commit()
+  assert.throws(() => releaseVersion(config, root), /share one release version/)
   assert.throws(() => checkReleaseDiff(base, partial, root, config), /one new version/)
   write('packages/b', { name: 'b', version: '1.1.0' })
   write('examples/demo', { private: true, dependencies: { a: '^1.1.0' } })
   assert.equal(checkReleaseDiff(base, commit(), root, config), true)
   writeFileSync(join(root, 'source.js'), 'export default true')
   assert.equal(checkReleaseDiff(base, commit(), root, config), false)
+})
+
+test('a desktop-only tag uses the app manifest', t => {
+  const root = mkdtempSync(join(tmpdir(), 'app-release-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const config = { app: { version: 'app/package.json' } }
+  mkdirSync(join(root, 'app'))
+  writeFileSync(join(root, config.app.version), '{"version":"1.2.3-beta.1"}')
+  assert.equal(releaseVersion(config, root), '1.2.3-beta.1')
+  writeFileSync(join(root, config.app.version), '{"version":"latest"}')
+  assert.throws(() => releaseVersion(config, root), /share one release version/)
 })

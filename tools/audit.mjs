@@ -30,7 +30,6 @@ import {
   workflowConfig,
   readConfig,
   findRoot,
-  normalize,
   npmWorkspace,
   publicPackages,
 } from '../lib/config.mjs'
@@ -124,9 +123,7 @@ async function gemVersion(source, gemspecPath, text) {
 export async function repoPackages(repo, source) {
   const configText = await source.read(CONFIG)
   const inputs = configText && callerInputs(configText)
-  const config = inputs
-    ? workflowConfig(inputs, repo)
-    : normalize({ repo, npm: { packages: 'packages/*' } })
+  const config = workflowConfig(inputs || { npm: true }, repo)
 
   const npmDirs = config.npm ? await source.list(config.npm.packagesDir) : []
   const manifests = new Map()
