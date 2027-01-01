@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- The Pages workflow accepts `fetch-depth`. The default is `1`. A value of `0` fetches all Git history and tags.
+- The CI example skips product tests for PRs from the local `changeset-release/main` branch.
+- The kit no longer provides the `changes.yml` workflow or the `check-version-pr` Action.
+- Automatic tagging still requires successful CI, the release App identity and a merge that changes only release metadata.
+
 ## 0.1.0
 
 This release provides reusable GitHub Actions workflows.
