@@ -1,0 +1,38 @@
+name: Check version changes
+on:
+  workflow_call:
+    outputs:
+      run-tests:
+        description: False only for a verified version-only PR.
+        value: ${{ jobs.classify.outputs.run-tests }}
+
+permissions:
+  contents: read
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      run-tests: ${{ steps.check.outputs.release-only == 'true' && 'false' || 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: &candidate github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: *candidate
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-kit
+          persist-credentials: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        if: *candidate
+        working-directory: .release-kit
+      - uses: ./.release-kit/actions/check-version-pr
+        if: *candidate
+        id: check
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          token: ${{ github.token }}

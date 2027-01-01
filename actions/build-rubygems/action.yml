@@ -1,0 +1,10 @@
+name: Build Workbench gems
+description: Build the configured gems and keep unpublished versions.
+outputs:
+  publish:
+    description: Whether there are new gems to publish.
+  path:
+    description: Directory containing the unpublished gems.
+runs:
+  using: node24
+  main: index.mjs

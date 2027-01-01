@@ -6,22 +6,19 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { auditRepo, githubSource, judge, localSource, report, totals } from '../audit.mjs'
-import { claimSteps, stubManifest, waitForStub } from '../claim.mjs'
+import { auditRepo, githubSource, judge, localSource, report, totals } from '../tools/audit.mjs'
+import { claimSteps, stubManifest, waitForStub } from '../tools/claim.mjs'
+import { normalize } from '../lib/config.mjs'
+import { parseGemFile, parsePythonFile, pypiLatest, rubygemsLatest } from '../lib/distribution-registry.mjs'
+import { npmLatest } from '../lib/registry.mjs'
 import {
   compareVersions,
   gemspecName,
-  normalize,
-  npmLatest,
-  parseGemFile,
-  parsePythonFile,
-  pypiLatest,
   pyprojectName,
   pyprojectVersion,
-  rubygemsLatest,
-} from '../registry.mjs'
-import { lockdownArgs, planPackages, registryForms, trustArgs } from '../trust.mjs'
-import { plan } from '../unpublished.mjs'
+} from '../tools/registry.mjs'
+import { lockdownArgs, planPackages, registryForms, trustArgs } from '../tools/trust.mjs'
+import { plan } from '../tools/unpublished.mjs'
 
 /** A fetch that answers from a map of URL → JSON (or a status number). Other URLs are 404. */
 const fakeFetch = routes => async url => {
@@ -174,7 +171,7 @@ describe('trust.mjs and claim.mjs', () => {
     assert.match(text, /RubyGems benchdog-rails: not on RubyGems\.org\. Add a pending trusted publisher/)
     assert.match(text, /Gem name: benchdog-rails/)
     // The release also needs the ID of the account, or RubyGems.org refuses to create the gem.
-    assert.match(text, /release-kit\.json needs "rubygemsOwner": the ID of your account/)
+    assert.match(text, /release workflow needs "rubygems-owner": the ID of your account/)
     const owned = registryForms(
       { ...config, rubygemsOwner: '257293' },
       { rubygems: new Map([['benchdog-rails', { exists: false }]]) },
@@ -220,7 +217,7 @@ describe('unpublished.mjs', () => {
     assert.deepEqual(result.unknown, [])
   })
 
-  it('stops on a file with no name in release-kit.json', async () => {
+  it('stops on a file with no name in release workflow', async () => {
     const result = await plan({ registry: 'rubygems', files: ['other-1.0.0.gem'], names: ['benchdog'], fetch: fakeFetch({}) })
     assert.deepEqual(result.unknown, ['other-1.0.0.gem'])
   })
@@ -270,16 +267,15 @@ describe('audit.mjs', () => {
         ['benchdog-rails', '0.1.0', false],
       ])
       assert.equal(result.bootstrap, true)
-      assert.equal(result.kit, false)
       assert.deepEqual(result.problems, [
         'PyPI benchdog: latest 0.1.0 has no attestation (not OIDC)',
         'RubyGems benchdog: latest 0.1.0 has no attestation (not OIDC)',
-        'RubyGems benchdog-rails: not published. A new gem needs "rubygemsOwner" in release-kit.json',
+        'RubyGems benchdog-rails: not published. A new gem needs "rubygems-owner" in the release workflow',
         '.github/workflows/bootstrap-publish.yml is there: delete it',
       ])
       assert.ok(result.warnings.includes('PyPI benchdog: 0.1.1 in the repo is newer than 0.1.0 on the registry'))
       const text = report([result])
-      assert.match(text, /^benchdog +1 +1 +0 +0 +benchdog 0\.1\.0, manual +benchdog 0\.1\.0, manual; benchdog-rails: not published +present +no$/m)
+      assert.match(text, /^benchdog +1 +1 +0 +0 +benchdog 0\.1\.0, manual +benchdog 0\.1\.0, manual; benchdog-rails: not published +present$/m)
       assert.match(text, /0 of 1 repos done\. 1 of 1 npm packages/)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -288,7 +284,6 @@ describe('audit.mjs', () => {
 
   it('audits an app repo with no npm package', async () => {
     const root = fixture({
-      'release-kit.json': JSON.stringify({ repo: 'ember-workbench/kiln', app: { version: 'app/package.json', build: 'pnpm make', artifacts: 'out/*' } }),
       'app/package.json': JSON.stringify({ name: 'kiln', version: '1.0.0', private: true }),
       '.github/workflows/release.yml': 'name: release\n',
     })
@@ -300,15 +295,17 @@ describe('audit.mjs', () => {
     }
   })
 
-  it('does not ask for rubygemsOwner when release-kit.json has it', async () => {
+  it('does not ask for rubygemsOwner when release workflow has it', async () => {
     const root = fixture({
       ...benchdog,
-      'release-kit.json': JSON.stringify({
-        repo: 'ember-workbench/benchdog',
-        npm: { packages: 'packages/*' },
-        rubygems: [{ dir: 'ruby/benchdog-rails', name: 'benchdog-rails' }],
-        rubygemsOwner: '257293',
-      }),
+      '.github/workflows/release.yml': `jobs:
+  release:
+    uses: ember-workbench/release-kit/.github/workflows/release.yml@v1
+    with:
+      npm: true
+      rubygems: ruby/benchdog-rails benchdog-rails
+      rubygems-owner: '257293'
+`,
     })
     try {
       const result = await auditRepo('ember-workbench/benchdog', { source: localSource(root), fetch: registries })
@@ -321,7 +318,6 @@ describe('audit.mjs', () => {
   it('reads a repo on GitHub with one tree call', async () => {
     const calls = []
     const files = {
-      'release-kit.json': JSON.stringify({ repo: 'ember-workbench/x', npm: { packages: 'packages/*' } }),
       'packages/core/package.json': JSON.stringify({ name: '@x/core', version: '1.0.0' }),
       '.github/workflows/release.yml': 'name: release\n',
     }
@@ -334,7 +330,7 @@ describe('audit.mjs', () => {
     }
     const source = githubSource('ember-workbench/x', { fetch })
     assert.deepEqual(await source.list('packages'), ['core'])
-    assert.equal(await source.read('scripts/release-kit/lock.json'), null)
+    assert.equal(await source.read('.github/workflows/bootstrap-publish.yml'), null)
     assert.equal(JSON.parse(await source.read('packages/core/package.json')).name, '@x/core')
     assert.equal(calls.filter(url => url.includes('/git/trees/')).length, 1)
   })
@@ -346,13 +342,12 @@ describe('audit.mjs', () => {
       rubygems: [],
       bootstrap: false,
       releaseWorkflow: true,
-      kit: true,
       secrets: { secrets: ['RELEASE_APP_PRIVATE_KEY', 'NPM_TOKEN'], environments: [{ name: 'npm-bootstrap', secrets: ['NPM_TOKEN'] }] },
     })
     assert.deepEqual(problems, [
-      'the repo secret NPM_TOKEN can publish with a token: delete it (token.mjs --remove)',
+      'the repo secret NPM_TOKEN can publish with a token: delete it',
       'the environment npm-bootstrap is there: delete it',
-      'the secret NPM_TOKEN of the environment npm-bootstrap can publish with a token: delete it (token.mjs --remove)',
+      'the secret NPM_TOKEN of the environment npm-bootstrap can publish with a token: delete it',
     ])
   })
 

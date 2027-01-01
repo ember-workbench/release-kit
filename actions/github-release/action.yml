@@ -1,0 +1,11 @@
+name: Create a Workbench GitHub release
+description: Create the tagged GitHub release and optionally attach its build artifacts.
+inputs:
+  token:
+    description: GitHub token with Contents write permission.
+    required: true
+  artifacts:
+    description: Glob matching files to attach to the release.
+runs:
+  using: node24
+  main: index.mjs

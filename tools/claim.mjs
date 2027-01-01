@@ -2,10 +2,10 @@
 //
 // Claim a new npm name for this repo, so that its first real version publishes through OIDC.
 //
-//   node scripts/release-kit/claim.mjs @scope/name           dry run: print the plan
-//   node scripts/release-kit/claim.mjs @scope/name --yes     claim it
+//   node /path/to/release-kit/tools/claim.mjs @scope/name           dry run: print the plan
+//   node /path/to/release-kit/tools/claim.mjs @scope/name --yes     claim it
 //
-// Part of the Ember Workbench release kit (see README.md next to this file). Run it on your
+// Part of the Ember Workbench release kit (see the project README). Run it on your
 // laptop, with your npm login and 2FA, before the version PR that adds the package merges.
 //
 // npm cannot set a trusted publisher on a name that does not exist, and it has no pending
@@ -26,14 +26,13 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
-  NPM_TRUST_MIN,
-  compareVersions,
   findRoot,
-  npmLatest,
   npmWorkspace,
   publicPackages,
   readConfig,
-} from './registry.mjs'
+} from '../lib/config.mjs'
+import { npmLatest } from '../lib/registry.mjs'
+import { NPM_TRUST_MIN, compareVersions } from './registry.mjs'
 import { lockdownArgs, trustArgs } from './trust.mjs'
 
 export const STUB_VERSION = '0.0.0'
@@ -79,7 +78,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const root = findRoot(process.cwd())
   if (!root) {
-    console.error('claim: no release-kit.json in this folder or above it')
+    console.error('claim: no release workflow in this folder or above it')
     process.exit(2)
   }
   const config = readConfig(root)

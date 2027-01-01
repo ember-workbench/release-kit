@@ -2,9 +2,9 @@
 //
 // Audit trusted publishing: for each package, did its latest version come through OIDC?
 //
-//   node scripts/release-kit/audit.mjs [--check] [--json FILE]          this repo
-//   node audit.mjs --family family.json --local DIR [--check] [--json FILE]
-//   node audit.mjs --family family.json --github [--secrets] [--check] [--json FILE]
+//   node /path/to/release-kit/tools/audit.mjs [--check] [--json FILE]          this repo
+//   node /path/to/release-kit/tools/audit.mjs --family family.json --local DIR [--check] [--json FILE]
+//   node /path/to/release-kit/tools/audit.mjs --family family.json --github [--secrets] [--check] [--json FILE]
 //
 //   --family   a catalog of tools to audit
 //   --owner    GitHub owner for catalog entries (default: ember-workbench)
@@ -16,7 +16,7 @@
 //   --check    exit 1 when a package is not done or a repo has a token or bootstrap-publish.yml
 //   --json     write the result as JSON (audit.json for the Workbench page)
 //
-// Part of the Ember Workbench release kit (see README.md next to this file). A package is done
+// Part of the Ember Workbench release kit (see the project README). A package is done
 // when its latest version came through OIDC: npm shows the trusted publisher and provenance, and
 // PyPI and RubyGems.org show an attestation. The audit cannot see the trust settings or the
 // "disallow tokens" setting of npm: `npm trust list <package>` (with your login) shows them.
@@ -26,24 +26,27 @@ import { fileURLToPath } from 'node:url'
 
 import {
   CONFIG,
-  WORKFLOW,
-  compareVersions,
+  callerInputs,
+  workflowConfig,
+  readConfig,
   findRoot,
-  gemspecName,
   normalize,
-  npmLatest,
   npmWorkspace,
   publicPackages,
-  pypiLatest,
+} from '../lib/config.mjs'
+import { pypiLatest, rubygemsLatest } from '../lib/distribution-registry.mjs'
+import { npmLatest } from '../lib/registry.mjs'
+import {
+  WORKFLOW,
+  compareVersions,
+  gemspecName,
   pyprojectName,
   pyprojectVersion,
-  rubygemsLatest,
 } from './registry.mjs'
 
 /** The names of secrets that publish with a token. */
 export const TOKEN_SECRET = /NPM_TOKEN|NODE_AUTH_TOKEN|PYPI|RUBYGEMS|GEM_HOST/i
 const BOOTSTRAP = '.github/workflows/bootstrap-publish.yml'
-const KIT_LOCK = 'scripts/release-kit/lock.json'
 
 /** A repo on the disk. `read` gives null for a file that is not there. */
 export function localSource(dir) {
@@ -114,14 +117,15 @@ async function gemVersion(source, gemspecPath, text) {
 }
 
 /**
- * The packages of a repo: from release-kit.json when it has one, else by convention
+ * The packages of a repo: from release workflow when it has one, else by convention
  * (packages/*, python/<dir>/pyproject.toml, ruby/<dir>/<name>.gemspec). The Python and Ruby
- * folders are always read, so a package that release-kit.json does not list still shows.
+ * folders are always read, so a package that release workflow does not list still shows.
  */
 export async function repoPackages(repo, source) {
   const configText = await source.read(CONFIG)
-  const config = configText
-    ? normalize(JSON.parse(configText))
+  const inputs = configText && callerInputs(configText)
+  const config = inputs
+    ? workflowConfig(inputs, repo)
     : normalize({ repo, npm: { packages: 'packages/*' } })
 
   const npmDirs = config.npm ? await source.list(config.npm.packagesDir) : []
@@ -153,7 +157,7 @@ export async function repoPackages(repo, source) {
 
   return {
     config,
-    hasConfig: Boolean(configText),
+    hasConfig: Boolean(inputs),
     npm,
     pypi: [...pypi.values()].filter(entry => entry.name && entry.local !== undefined),
     rubygems: [...gems.values()].filter(entry => entry.name && entry.local !== undefined),
@@ -192,7 +196,6 @@ export async function auditRepo(repo, { source, fetch, secrets = null, concurren
   }))
   const result = {
     repo,
-    kit: (await source.read(KIT_LOCK)) !== null,
     config: found.hasConfig,
     releaseWorkflow: (await source.read(`.github/workflows/${WORKFLOW}`)) !== null,
     bootstrap: (await source.read(BOOTSTRAP)) !== null,
@@ -224,7 +227,7 @@ export function judge(result) {
   ]) {
     for (const p of list) {
       // RubyGems.org creates a new gem through OIDC only when the workflow names its owner.
-      const owner = label === 'RubyGems' && !result.rubygemsOwner ? '. A new gem needs "rubygemsOwner" in release-kit.json' : ''
+      const owner = label === 'RubyGems' && !result.rubygemsOwner ? '. A new gem needs "rubygems-owner" in the release workflow' : ''
       if (!p.exists) problems.push(`${label} ${p.name}: not published${owner}`)
       else if (!p.attested) problems.push(`${label} ${p.name}: latest ${p.version} has no attestation (not OIDC)`)
       if (p.exists && p.local && compareVersions(p.local, p.version) > 0)
@@ -234,17 +237,14 @@ export function judge(result) {
   if (result.bootstrap) problems.push(`${BOOTSTRAP} is there: delete it`)
   if (!result.releaseWorkflow) problems.push(`.github/workflows/${WORKFLOW} is missing`)
   if (result.secrets) {
-    // token.mjs writes NPM_TOKEN as a bridge until trust is set. It is still a token that can publish.
-    const how = name => (name === 'NPM_TOKEN' ? 'delete it (token.mjs --remove)' : 'delete it')
     for (const name of result.secrets.secrets)
-      if (TOKEN_SECRET.test(name)) problems.push(`the repo secret ${name} can publish with a token: ${how(name)}`)
+      if (TOKEN_SECRET.test(name)) problems.push(`the repo secret ${name} can publish with a token: delete it`)
     for (const env of result.secrets.environments) {
       if (env.name === 'npm-bootstrap') problems.push('the environment npm-bootstrap is there: delete it')
       for (const name of env.secrets)
-        if (TOKEN_SECRET.test(name)) problems.push(`the secret ${name} of the environment ${env.name} can publish with a token: ${how(name)}`)
+        if (TOKEN_SECRET.test(name)) problems.push(`the secret ${name} of the environment ${env.name} can publish with a token: delete it`)
     }
   }
-  if (!result.kit) warnings.push('the release kit is not in scripts/release-kit/')
   return { problems, warnings }
 }
 
@@ -290,7 +290,7 @@ function registryCell(list) {
 
 /** The audit as a text table, then the problems and the warnings of each repo. */
 export function report(results) {
-  const rows = [['Repo', 'npm public', 'Latest via OIDC', 'Latest via token', 'Not on npm', 'PyPI', 'RubyGems', 'bootstrap-publish.yml', 'Kit']]
+  const rows = [['Repo', 'npm public', 'Latest via OIDC', 'Latest via token', 'Not on npm', 'PyPI', 'RubyGems', 'bootstrap-publish.yml']]
   for (const r of results) {
     rows.push([
       r.repo.split('/')[1],
@@ -301,11 +301,10 @@ export function report(results) {
       registryCell(r.pypi),
       registryCell(r.rubygems),
       r.bootstrap ? 'present' : 'deleted',
-      r.kit ? 'yes' : 'no',
     ])
   }
   const t = totals(results)
-  rows.push(['Total', String(t.npm), String(t.npmOidc), String(t.npmToken), String(t.npmMissing), `${t.pypi} (${t.pypiAttested} OIDC)`, `${t.rubygems} (${t.rubygemsAttested} OIDC)`, `${t.bootstrap} of ${t.repos}`, ''])
+  rows.push(['Total', String(t.npm), String(t.npmOidc), String(t.npmToken), String(t.npmMissing), `${t.pypi} (${t.pypiAttested} OIDC)`, `${t.rubygems} (${t.rubygemsAttested} OIDC)`, `${t.bootstrap} of ${t.repos}`])
   const widths = rows[0].map((_, i) => Math.max(...rows.map(row => row[i].length)))
   const line = row => row.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()
   const out = [line(rows[0]), widths.map(w => '-'.repeat(w)).join('  '), ...rows.slice(1).map(line)]
@@ -348,7 +347,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.error(`audit: no ${CONFIG} in this folder or above it (use --family to audit the Workbench)`)
       process.exit(2)
     }
-    const repo = JSON.parse(readFileSync(join(root, CONFIG), 'utf8')).repo
+    const repo = readConfig(root).repo
     repos = [{ repo, source: localSource(root) }]
   }
 

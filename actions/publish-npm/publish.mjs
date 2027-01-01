@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 //
-// Publish every npm package of the repo that is not already on the registry.
-//
-//   node scripts/release-kit/publish.mjs             # publish what is missing (build first)
-//   node scripts/release-kit/publish.mjs --dry-run   # pack and validate, publish nothing
-//
-// Part of the Ember Workbench release kit (see README.md next to this file). Only the npm job
-// of release.yml runs it, on a pushed v* tag. The packages are the folders that
-// release-kit.json names in "npm.packages".
+// Publish the missing npm versions from the workspace selected by workflow inputs.
 //
 // This replaces `changeset publish`, which cannot publish a pnpm workspace
 // correctly. Changesets picks its publish tool from the workspace it finds:
@@ -37,14 +30,11 @@
 // and reported, never published, and the run exits non-zero. The decisions
 // live in ./publish-plan.mjs, which is unit-tested.
 //
-// When release-kit.json has "npm.legalFiles", each tarball must have those files (a port of
+// When the workflow specifies "legal-files", each tarball must have those files (a port of
 // other work ships its licence and notices); a tarball without them is refused.
 //
-// Credentials. In CI, npm tries OIDC first: a package that names this repository and
-// release.yml as its trusted publisher publishes through OIDC. When the exchange fails (no trust
-// setting yet), npm uses NODE_AUTH_TOKEN, which release.yml sets from the NPM_TOKEN secret, if
-// the repo has one (ember-workbench/release-kit/token.mjs writes it). On a laptop, npm uses your
-// login, or the token file that token.mjs writes (NPM_CONFIG_USERCONFIG).
+// Credentials. In CI, npm tries OIDC first for the consumer repository and its calling
+// workflow. NODE_AUTH_TOKEN is an optional fallback.
 //
 // Staging. When npm answers E_STAGE_REQUIRED (a stage-only token, or a trust setting that only
 // allows a stage), the script stages the same tarball with `npm stage publish`. A staged version
@@ -52,23 +42,20 @@
 // `npm stage approve <id>`. A staged version is not in the packument, so approve or reject it
 // before you run the release again.
 //
-// Prints "New tag: name@version" per publish, the line changesets/action looks
-// for when it creates GitHub releases.
+// Prints "New tag: name@version" for each successful publish.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { preflight, publishAll, stageRequired, succeeded } from './publish-plan.mjs'
-import { findRoot, npmVersions, npmWorkspace, publicPackages, readConfig } from './registry.mjs'
+import { npmWorkspace, publicPackages, readConfig } from '../../lib/config.mjs'
+import { NPM, npmVersions } from '../../lib/registry.mjs'
 
 const DRY_RUN = process.argv.includes('--dry-run')
+const VERIFY_INSTALL = process.argv.includes('--verify-install')
 
-const root = findRoot(process.cwd())
-if (!root) {
-  process.stderr.write('publish: no release-kit.json in this folder or above it\n')
-  process.exit(2)
-}
+const root = process.cwd()
 const config = readConfig(root)
 
 // Provenance needs a CI provider with an OIDC token. Asking for it on a laptop
@@ -108,7 +95,7 @@ if (problems.length) {
 const staging = mkdtempSync(join(tmpdir(), `${config.slug}-publish-`))
 const staged = []
 
-const publish = pkg => {
+const pack = pkg => {
   const { name, version } = pkg.manifest
 
   // pnpm writes the tarball and reports its path on the last line.
@@ -127,6 +114,9 @@ const publish = pkg => {
   const manifest = JSON.parse(
     execFileSync('tar', ['-xzOf', packed, 'package/package.json'], { encoding: 'utf8' }),
   )
+  if (manifest.name !== name || manifest.version !== version) {
+    throw new Error(`expected ${name}@${version}, packed ${manifest.name}@${manifest.version}`)
+  }
   const unresolved = Object.entries({
     ...manifest.dependencies,
     ...manifest.peerDependencies,
@@ -145,6 +135,35 @@ const publish = pkg => {
     if (missing.length) throw new Error(`the tarball has no ${missing.join(' or ')}`)
   }
 
+  return packed
+}
+
+const verified = new Map()
+const verifyInstall = () => {
+  for (const pkg of packages) {
+    const { name, version } = pkg.manifest
+    if (!(registry.get(name) ?? []).includes(version)) verified.set(name, pack(pkg))
+  }
+  if (!verified.size) return
+
+  const consumer = mkdtempSync(join(staging, 'consumer-'))
+  const npmrc = join(consumer, '.npmrc')
+  writeFileSync(join(consumer, 'package.json'), '{"private":true}\n')
+  writeFileSync(npmrc, '')
+  execFileSync('npm', [
+    'install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false',
+    '--registry', NPM, '--userconfig', npmrc, ...verified.values(),
+  ], { cwd: consumer, stdio: 'inherit', env: { ...process.env, NODE_AUTH_TOKEN: '', NPM_TOKEN: '' } })
+  log(`Verified installation of ${verified.size} tarballs in a clean project`)
+}
+
+const publish = pkg => {
+  const { name, version } = pkg.manifest
+  const packed = verified.get(name) ?? pack(pkg)
+  if (VERIFY_INSTALL && DRY_RUN) {
+    log(`  → would publish ${name}@${version}`)
+    return
+  }
   const args = ['publish', packed, '--access', 'public']
   if (inCI) args.push('--provenance')
   if (DRY_RUN) args.push('--dry-run')
@@ -178,7 +197,6 @@ const publish = pkg => {
     log(`  → would publish ${name}@${version}`)
   } else {
     log(`  ✓ ${name}@${version}`)
-    // The line changesets/action parses to open a GitHub release.
     log(`New tag: ${name}@${version}`)
   }
 }
@@ -189,6 +207,7 @@ const publish = pkg => {
 // against a dependency that is not there.
 let results
 try {
+  if (VERIFY_INSTALL) verifyInstall()
   results = await publishAll({ packages, workspace, registry, publish, log })
 } finally {
   rmSync(staging, { recursive: true, force: true })
