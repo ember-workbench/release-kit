@@ -1,0 +1,12 @@
+{
+  "livery": {
+    "name": "Ember Workbench release kit"
+  },
+  "tests": {
+    "run": "node --test --test-reporter=junit test/*.test.mjs > .skillsaw/test-report.xml",
+    "report": ".skillsaw/test-report.xml"
+  },
+  "polish": {
+    "report": "repo"
+  }
+}
