@@ -8,7 +8,7 @@ import { describe, it } from 'node:test'
 
 import { auditRepo, githubSource, judge, localSource, report, totals } from '../tools/audit.mjs'
 import { claimSteps, stubManifest, waitForStub } from '../tools/claim.mjs'
-import { normalize } from '../lib/config.mjs'
+import { workflowConfig } from '../lib/config.mjs'
 import { parseGemFile, parsePythonFile, pypiLatest, rubygemsLatest } from '../lib/distribution-registry.mjs'
 import { npmLatest } from '../lib/registry.mjs'
 import {
@@ -41,12 +41,11 @@ const npmDoc = (version, { oidc = false, provenance = oidc, deprecated = false }
   },
 })
 
-const config = normalize({
-  repo: 'ember-workbench/benchdog',
-  npm: { packages: 'packages/*' },
-  pypi: [{ dir: 'python/benchdog', name: 'benchdog' }],
-  rubygems: [{ dir: 'ruby/benchdog-rails', name: 'benchdog-rails' }],
-})
+const config = workflowConfig({
+  npm: true,
+  pypi: 'python/benchdog benchdog',
+  rubygems: 'ruby/benchdog-rails benchdog-rails',
+}, 'ember-workbench/benchdog')
 
 describe('versions and file names', () => {
   it('compares versions, with a prerelease before its release', () => {
