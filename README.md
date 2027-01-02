@@ -118,7 +118,7 @@ If the tag already exists, another run of the release workflow after CI cannot t
 | --- | --- |
 | `npm` | The kit builds the workspace and packs unpublished versions. It tests the tarballs together, publishes those tarballs and creates a GitHub release. |
 | `pypi` | The kit builds wheels and source distributions. The kit saves only new versions in an artifact. The caller publishes those files and creates attestations. |
-| `rubygems` | A read-only job builds the gems and selects unpublished versions. A separate job signs and publishes those gems. |
+| `rubygems` | A read-only job builds the gems and selects unpublished versions. The caller signs and publishes those gems. |
 | `app` | The kit builds the desktop app on each specified runner. It creates attestations and attaches the files to the GitHub release. |
 
 ### Registry setup
@@ -129,12 +129,19 @@ Each registry needs a trusted publisher for the consumer repository.
 | --- | --- | --- | --- |
 | [npm](https://docs.npmjs.com/trusted-publishers/#troubleshooting) | `release.yml` in the consumer repository | None | The caller and the publishing job need `id-token: write`. The optional `npm-token` secret provides a fallback. |
 | [PyPI](https://docs.pypi.org/trusted-publishers/troubleshooting/#reusable-workflows-on-github) | `release.yml` in the consumer repository | `release` | The caller needs a `pypi` job with `needs: release` and `id-token: write`. |
-| [RubyGems](https://guides.rubygems.org/trusted-publishing/#using-reusable-workflows) | `release.yml` in `ember-workbench/release-kit` | `release` | For a pending trusted publisher, `rubygems-owner` must contain the numeric account ID of the owner. |
+| [RubyGems](https://guides.rubygems.org/trusted-publishing/#using-reusable-workflows) | `release.yml` in the consumer repository | `release` | For a pending trusted publisher, `rubygems-owner` must contain the numeric account ID of the owner. |
 
-For PyPI, the kit checks the job dependency. The consumer repository controls the upload steps.
-The [multi-registry example](examples/release-with-pypi.yml) passes `needs.release.outputs.pypi-artifact` to the `publish-pypi` Action.
-If all versions exist on PyPI, the caller skips the upload job.
-Repositories without Python packages can omit this job.
+The [multi-registry example](examples/release-with-pypi.yml) shows both upload jobs.
+For each configured Python or Ruby registry, include its upload job in the consumer repository's `release.yml`.
+Each upload job needs `needs: release`, the `release` environment and `id-token: write`.
+The kit checks the job dependency before it creates a tag or publishes packages.
+
+- The `pypi` job passes `pypi-artifact` to the `publish-pypi` Action.
+- The `rubygems` job passes `rubygems-artifact` and `rubygems-owner` to the `publish-rubygems` Action.
+
+Each job skips the upload when its artifact name is empty.
+For RubyGems, keep the consumer repository as the trusted publisher.
+Leave the optional workflow repository fields blank.
 
 ### Consumer settings
 

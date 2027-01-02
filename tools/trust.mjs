@@ -107,7 +107,6 @@ export function registryForms(config, { pypi = new Map(), rubygems = new Map() }
         ? `RubyGems ${name}: add a trusted publisher at https://rubygems.org/gems/${name}/trusted_publishers`
         : `RubyGems ${name}: not on RubyGems.org. Add a pending trusted publisher at https://rubygems.org/profile/oidc/pending_trusted_publishers`,
       `  ${exists ? '' : `Gem name: ${name}   `}Repository owner: ${owner}   Repository name: ${repo}   Workflow filename: ${WORKFLOW}   Environment: ${ENVIRONMENT}`,
-      '  Workflow Repository Owner: ember-workbench   Workflow Repository Name: release-kit',
     )
     if (!exists && !config.rubygemsOwner)
       lines.push(

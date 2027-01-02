@@ -169,13 +169,15 @@ describe('trust.mjs and claim.mjs', () => {
     assert.match(text, /Owner: ember-workbench {3}Repository name: benchdog {3}Workflow name: release\.yml {3}Environment name: release/)
     assert.match(text, /RubyGems benchdog-rails: not on RubyGems\.org\. Add a pending trusted publisher/)
     assert.match(text, /Gem name: benchdog-rails/)
+    assert.match(text, /Repository owner: ember-workbench +Repository name: benchdog +Workflow filename: release\.yml +Environment: release/)
+    assert.doesNotMatch(text, /Workflow Repository Owner|Workflow Repository Name/)
     // The release also needs the ID of the account, or RubyGems.org refuses to create the gem.
     assert.match(text, /release workflow needs "rubygems-owner": the ID of your account/)
     const owned = registryForms(
       { ...config, rubygemsOwner: '257293' },
       { rubygems: new Map([['benchdog-rails', { exists: false }]]) },
     ).join('\n')
-    assert.doesNotMatch(owned, /needs "rubygemsOwner"/)
+    assert.doesNotMatch(owned, /needs "rubygems-owner"/)
   })
 
   it('claims a name with a deprecated 0.0.0 stub, trust and the lockdown, in that order', () => {
