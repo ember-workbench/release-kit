@@ -1,7 +1,74 @@
 {
   "issues": {},
-  "items": {},
-  "pages": {},
+  "items": {
+    "prd/2027-01-02-lockstep-versioning#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-3",
+        "FR-4",
+        "NFR-1"
+      ],
+      "state": null,
+      "team": "release-kit",
+      "title": "Compute native version edits"
+    },
+    "prd/2027-01-02-lockstep-versioning#WI-2": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-1",
+        "NFR-2"
+      ],
+      "state": null,
+      "team": "release-kit",
+      "title": "Validate the merge against its first parent"
+    },
+    "prd/2027-01-02-lockstep-versioning#WI-3": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-2",
+        "FR-5",
+        "FR-6",
+        "NFR-2"
+      ],
+      "state": null,
+      "team": "release-kit",
+      "title": "Connect versioning and tagging to the same inputs"
+    }
+  },
+  "pages": {
+    "prd/2027-01-02-lockstep-versioning": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2027-01-02-lockstep-versioning/index.html",
+      "title": "Lockstep versioning for npm, Ruby and Python",
+      "tracker": null
+    }
+  },
   "tracker": null,
   "version": 3
 }
