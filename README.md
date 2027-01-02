@@ -256,4 +256,28 @@ The working directory must be the root of the kit repository.
 
 The test report shows how many tests passed or failed.
 
+### Skillsaw setup
+
+Use Node.js 24 and npm. Run these steps from the root of the kit repository.
+
+1. Install the development dependencies from [package-lock.json](package-lock.json).
+
+   ```sh
+   npm ci --include=dev --ignore-scripts
+   ```
+
+2. Copy the Skillsaw skills and rules into the checkout.
+
+   ```sh
+   npx --no @skillsaw/cli install
+   ```
+
+3. Check that Skillsaw reads the [project configuration](.skillsaw/config.json).
+
+   ```sh
+   npx --no @skillsaw/cli livery show
+   ```
+
+Skillsaw shows the project name. Git ignores the local skills and rules.
+
 [MIT license](LICENSE)
