@@ -30,5 +30,7 @@ jobs:
     with:
       build: pnpm build:pages
       directory: _site
+      # To disable the pnpm cache, uncomment the next line.
+      # cache: false
       # If the build reads release tags, uncomment the next line.
       # fetch-depth: 0

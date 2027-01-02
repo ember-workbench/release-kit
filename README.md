@@ -223,7 +223,8 @@ A version PR update cannot trigger a deployment.
 A registry failure blocks only the deployment that follows the release.
 A deployment failure does not change the release result.
 
-The build does not restore the package manager cache.
+Pages builds cache the pnpm store by default.
+To disable caching, set `cache: false` under `jobs.pages.with`.
 The workflow uses the `github-pages` environment.
 If deployment fails, the workflow waits 60 seconds before one more attempt.
 
