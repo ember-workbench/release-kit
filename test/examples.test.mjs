@@ -8,6 +8,10 @@ const definitions = parseWorkflow(read('.github/workflows/release.yml')).on.work
 test('release only coordinates versioning and tag authorization', () => {
   const release = parseWorkflow(read('.github/workflows/release.yml'))
   assert.deepEqual(Object.keys(release.jobs), ['gate', 'version-pr', 'tag'])
+  const prepare = release.jobs['version-pr']
+  assert.match(prepare.if, /github.event_name == 'push' && github.ref == 'refs\/heads\/main'/)
+  assert.equal(prepare.steps.at(-1).with['pr-draft'], 'create')
+  assert.match(release.jobs.tag.if, /needs.gate.outputs.ready == 'true'/)
   assert.deepEqual(Object.keys(release.on.workflow_call.outputs), ['publish', 'sha', 'version'])
   assert.deepEqual(Object.keys(definitions).sort(), ['automatic-tags', 'node-version', 'version-files'])
   for (const job of Object.values(release.jobs)) {
@@ -20,6 +24,8 @@ for (const file of ['release.yml', 'release-with-pypi.yml', 'release-app.yml']) 
     const text = read('examples/' + file)
     const { jobs, on, concurrency } = parseWorkflow(text)
     assert.deepEqual(on.workflow_run, { workflows: ['ci'], branches: ['main'], types: ['completed'] })
+    assert.deepEqual(on.push, { branches: ['main'], tags: ['v*'] })
+    assert.match(concurrency.group, /github.ref_type == 'tag'/)
     assert.equal(concurrency['cancel-in-progress'], false)
     assert.equal(jobs.release.permissions['id-token'], undefined)
     for (const [key, value] of Object.entries(jobs.release.with)) assert.equal(typeof value, definitions[key]?.type)
@@ -85,10 +91,10 @@ test('Pages owns the release refresh and limits deployment permissions to the de
   assert.equal(deploy.steps.find(step => step.id === 'retry').if, "steps.deployment.outcome == 'failure'")
 })
 
-test('CI runs product jobs directly and skips only the local Changesets branch on PRs', () => {
+test('CI runs product jobs directly and skips only local draft version PRs', () => {
   const ci = parseWorkflow(read('examples/ci.yml'))
   assert.equal(ci.name, 'ci')
-  assert.deepEqual(ci.on, { pull_request: null, push: { branches: ['main'] } })
+  assert.deepEqual(ci.on, { pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] }, push: { branches: ['main'] } })
   assert.deepEqual(ci.concurrency, {
     group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
     'cancel-in-progress': true,
@@ -96,7 +102,7 @@ test('CI runs product jobs directly and skips only the local Changesets branch o
   assert.deepEqual(Object.keys(ci.jobs), ['unit'])
   assert.ok(ci.jobs.unit.steps.some(step => step.run === 'pnpm test'))
   assert.equal(ci.jobs.unit.if,
-    "github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository")
+    "github.event.pull_request.draft != true || github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository")
 })
 
 test('the RubyGems action downloads the artifact and configures the owner', () => {

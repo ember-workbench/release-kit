@@ -34,14 +34,14 @@ env:
   VERSION_FILES: ${{ inputs.version-files }}
 
 jobs:
-  # Main and tags both require successful CI for the checked-out commit.
+  # A main push can prepare a PR. Tags and publication require successful CI.
   gate:
-    name: Verify release commit
+    name: Check release event
     if: >-
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -82,10 +82,10 @@ jobs:
 
   # Only main can refresh a PR or create a tag.
   version-pr:
-    name: Refresh the version PR from green main
+    name: Refresh the version PR from main
     needs: gate
     if: >-
-      github.event_name == 'workflow_run' && needs.gate.outputs.ready == 'true' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.gate.outputs.pending-changesets == 'true' && vars.RELEASE_APP_CLIENT_ID != ''
     concurrency:
       group: workbench-version-pr
@@ -96,7 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
@@ -107,15 +107,15 @@ jobs:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - name: Confirm main is still at the verified tip
+      - name: Confirm main still points to this push
         id: tip
         env:
           GH_TOKEN: ${{ github.token }}
-          VERIFIED_SHA: ${{ needs.gate.outputs.sha }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          if [[ "$tip" == "$VERIFIED_SHA" ]]; then
+          if [[ "$tip" == "$PUSH_SHA" ]]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
@@ -133,6 +133,7 @@ jobs:
           commit-message: 'chore: version packages'
           pr-title: 'chore: version packages'
           pr-base-branch: main
+          pr-draft: create
           github-token: ${{ steps.app-token.outputs.token }}
 
   tag:

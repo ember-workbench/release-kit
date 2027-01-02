@@ -18,7 +18,7 @@ These terms apply to the [Ember Workbench release kit](README.md).
 | PR | Pull request. A contributor or the release App proposes changes to a branch through a PR. |
 | registry | A service that stores and distributes packages. The kit supports npm, PyPI and RubyGems. |
 | release App | The GitHub App that opens and updates version PRs. It can also create version tags. |
-| release gate | The check that requires successful CI for the exact commit on `main` before release work can continue. |
+| release gate | The check that requires successful CI for the exact commit on `main` before automatic tagging or publication. |
 | release target | A package registry or a desktop app build that the caller selects. |
 | reusable workflow | A GitHub Actions workflow that another workflow can call with inputs and secrets. |
 | trusted publishing | A registry uses the identity of a workflow to authorize publication without a permanent registry token. |

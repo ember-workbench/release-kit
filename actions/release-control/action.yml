@@ -25,7 +25,7 @@ outputs:
   version-pr:
     description: The merged version PR number, when the verified commit came from that PR.
   pending-changesets:
-    description: Whether the verified main commit contains pending Changesets.
+    description: Whether the current main tip contains pending Changesets.
 runs:
   using: node24
   main: index.mjs

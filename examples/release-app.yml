@@ -8,12 +8,13 @@ on:
     branches: [main]
     types: [completed]
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.event_name == 'push' && 'workbench-release-publish' || format('workbench-release-prepare-{0}', github.run_id) }}
+  group: ${{ github.ref_type == 'tag' && 'workbench-release-publish' || format('workbench-release-prepare-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

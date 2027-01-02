@@ -76,6 +76,16 @@ async function main() {
   execFileSync('git', ['merge-base', '--is-ancestor', sha, mainTip])
 
   if (operation !== 'check' && operation !== 'tag') throw new Error(`Unknown release operation: ${operation}`)
+  // Main pushes can prepare a PR. Only a verified CI run can authorize a tag.
+  if (operation === 'check' && event === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
+    const path = join(root, '.changeset')
+    const pending = sha === mainTip && existsSync(path) && readdirSync(path, { withFileTypes: true }).some(entry =>
+      entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
+    output('pending-changesets', pending)
+    output('publish', false)
+    return
+  }
+
   const problem = await verifyMainCI(request, { repo, sha })
   if (problem) {
     if (operation === 'tag' || event === 'push') throw new Error(problem)
@@ -109,11 +119,6 @@ async function main() {
   if (event === 'workflow_run') {
     const pr = await mergedVersionPR(request, { repo, sha })
     output('version-pr', pr?.number ?? '')
-    const path = join(root, '.changeset')
-    // Never refresh a PR from an older main run. A green release merge can still be tagged.
-    const pending = sha === mainTip && existsSync(path) && readdirSync(path, { withFileTypes: true }).some(entry =>
-      entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
-    output('pending-changesets', pending)
   }
   output('sha', sha)
   output('ready', true)
