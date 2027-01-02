@@ -1,9 +1,21 @@
 name: Publish Workbench npm packages
 description: Install-check and publish the consumer's npm packages with its publishing credentials.
 inputs:
+  sha:
+    description: Commit authorized by the release workflow.
+    required: true
+  node-version:
+    description: Node.js version.
+    default: '24'
+  packages:
+    description: Package directory pattern.
+    default: 'packages/*'
   build:
-    description: Run the consumer's configured npm build command before packing.
-    default: 'false'
+    description: Workspace build command.
+    default: pnpm build
+  legal-files:
+    description: Required files in each tarball.
+    default: ''
   dry-run:
     description: Pack and check the tarballs without publishing.
     default: 'false'
@@ -12,13 +24,38 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Build packages
-      if: inputs.build == 'true'
+    - name: Require the verified tag commit
+      if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v') || inputs.sha != github.sha
       shell: bash
+      run: exit 1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.sha }}
+        persist-credentials: false
+    - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      with:
+        run_install: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        registry-url: https://registry.npmjs.org
+        package-manager-cache: false
+    - name: Install npm with trusted publishing support
+      shell: bash
+      run: npm install -g 'npm@^11.5.1'
+    - name: Install workspace dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Build packages
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
       run: node "$GITHUB_ACTION_PATH/build.mjs"
     - name: Verify and publish tarballs
       shell: bash
       env:
+        NPM_PACKAGES: ${{ inputs.packages }}
+        LEGAL_FILES: ${{ inputs.legal-files }}
         DRY_RUN: ${{ inputs.dry-run }}
         NODE_AUTH_TOKEN: ${{ inputs.npm-token }}
       run: |
@@ -30,3 +67,9 @@ runs:
           *) echo '::error::dry-run must be true or false'; exit 1 ;;
         esac
         node "$GITHUB_ACTION_PATH/publish.mjs" "${args[@]}"
+    - name: Create the GitHub release
+      if: inputs.dry-run != 'true'
+      shell: bash
+      env:
+        INPUT_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/../github-release/index.mjs"

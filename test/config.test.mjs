@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { callerInputs, workflowConfig } from '../lib/config.mjs'
+import { callerInputs, versionSources, workflowConfig } from '../lib/config.mjs'
 
 describe('consumer workflow inputs', () => {
   it('uses the standard npm layout and build', () => {
@@ -75,4 +75,13 @@ describe('consumer workflow inputs', () => {
     assert.throws(() => workflowConfig({ npm: true, rubygems: 'ruby/a x\nruby/b x' }, 'a/b'), /Duplicate/)
     assert.throws(() => workflowConfig({ npm: true, pypi: 'python/core core extra' }, 'a/b'), /expected/)
   })
+})
+
+it('reads only the selected version manifests', () => {
+  assert.deepEqual(versionSources(), { npm: { packagesDir: 'packages' }, app: null })
+  assert.deepEqual(versionSources('app/package.json'), { npm: null, app: { version: 'app/package.json' } })
+  assert.deepEqual(versionSources('modules/* desktop/package.json'), {
+    npm: { packagesDir: 'modules' }, app: { version: 'desktop/package.json' },
+  })
+  for (const path of ['', '../packages/*', 'invalid', 'a/* b/*']) assert.throws(() => versionSources(path))
 })

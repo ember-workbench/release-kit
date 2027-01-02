@@ -12,20 +12,36 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.event_name == 'push' && 'workbench-release-publish' || format('workbench-release-prepare-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   release:
     uses: ember-workbench/release-kit/.github/workflows/release.yml@RELEASE_KIT_SHA
     permissions:
       actions: read
-      attestations: write
-      contents: write
+      contents: read
       pull-requests: read
-      id-token: write
     with:
-      app: true
       node-version: '24.11.1'
-      app-build: pnpm package:desktop
-      app-artifacts: desktop/out/Kiln-*
-      app-os: macos-latest
+      version-files: app/package.json
     secrets:
       release-app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  app:
+    needs: release
+    if: needs.release.outputs.publish == 'true'
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: ember-workbench/release-kit/actions/publish-app@RELEASE_KIT_SHA
+        with:
+          sha: ${{ needs.release.outputs.sha }}
+          node-version: '24.11.1'
+          build: pnpm package:desktop
+          artifacts: desktop/out/Kiln-*

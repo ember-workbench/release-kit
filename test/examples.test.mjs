@@ -1,40 +1,59 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { requireUploadJobs } from '../actions/release-control/index.mjs'
-import { callerInputs, parseWorkflow, workflowConfig } from '../lib/config.mjs'
+import { callerInputs, parseWorkflow, versionSources, workflowConfig } from '../lib/config.mjs'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 const definitions = parseWorkflow(read('.github/workflows/release.yml')).on.workflow_call.inputs
-const defaults = Object.fromEntries(Object.entries(definitions).map(([key, input]) => [key, input.default]))
+test('release only coordinates versioning and tag authorization', () => {
+  const release = parseWorkflow(read('.github/workflows/release.yml'))
+  assert.deepEqual(Object.keys(release.jobs), ['gate', 'version-pr', 'tag'])
+  assert.deepEqual(Object.keys(release.on.workflow_call.outputs), ['publish', 'sha', 'version'])
+  assert.deepEqual(Object.keys(definitions).sort(), ['automatic-tags', 'node-version', 'version-files'])
+  for (const job of Object.values(release.jobs)) {
+    assert.ok(Object.values(job.permissions).every(scope => scope === 'read'))
+  }
+})
 
 for (const file of ['release.yml', 'release-with-pypi.yml', 'release-app.yml']) {
-  test(file + ' yields the same targets locally and with workflow defaults', () => {
+  test(file + ' only publishes the verified tag through consumer jobs', () => {
     const text = read('examples/' + file)
-    const inputs = callerInputs(text)
-    for (const [name, value] of Object.entries(inputs)) {
-      assert.equal(typeof value, definitions[name]?.type, name)
+    const { jobs, on, concurrency } = parseWorkflow(text)
+    assert.deepEqual(on.workflow_run, { workflows: ['ci'], branches: ['main'], types: ['completed'] })
+    assert.equal(concurrency['cancel-in-progress'], false)
+    assert.equal(jobs.release.permissions['id-token'], undefined)
+    for (const [key, value] of Object.entries(jobs.release.with)) assert.equal(typeof value, definitions[key]?.type)
+    const local = workflowConfig(callerInputs(text), 'example/consumer')
+    const sources = versionSources(jobs.release.with['version-files'])
+    assert.equal(local.npm?.packagesDir, sources.npm?.packagesDir)
+    assert.equal(local.app?.version, sources.app?.version)
+    const target = file === 'release-app.yml' ? 'app' : 'npm'
+    assert.equal(jobs[target].permissions['id-token'], 'write')
+    assert.equal(jobs[target].permissions.contents, 'write')
+    assert.equal(jobs[target].permissions.attestations, target === 'app' ? 'write' : undefined)
+    for (const job of Object.values(jobs).filter(job => job.needs === 'release')) {
+      assert.equal(job.if, "needs.release.outputs.publish == 'true'")
+      assert.equal((job.with || job.steps[0].with).sha, '${{ needs.release.outputs.sha }}')
     }
-    const local = workflowConfig(inputs, 'example/consumer')
-    assert.deepEqual(workflowConfig({ ...defaults, ...inputs }, 'example/consumer'), local)
-    const caller = parseWorkflow(text)
-    assert.deepEqual(caller.on.workflow_run, { workflows: ['ci'], branches: ['main'], types: ['completed'] })
-    const { jobs } = caller
-    requireUploadJobs(caller, local)
     for (const registry of ['pypi', 'rubygems']) {
       const job = jobs[registry]
       assert.equal(Boolean(job), Boolean(local[registry].length))
       if (!job) continue
-      const artifact = `needs.release.outputs.${registry}-artifact`
-      assert.equal(job.if, "${{ !cancelled() && " + artifact + " != '' }}")
+      assert.equal(job.needs, registry + '-build')
+      const build = jobs[job.needs]
+      assert.equal(build.needs, 'release')
+      assert.deepEqual(build.permissions, { contents: 'read' })
+      assert.equal(build.with.registry, registry)
+      assert.equal(job.if, "needs." + job.needs + ".outputs.artifact != ''")
       assert.equal(job.environment, 'release')
       assert.deepEqual(job.permissions, { 'id-token': 'write' })
-      const [step] = job.steps
-      assert.equal(step.uses, `ember-workbench/release-kit/actions/publish-${registry}@RELEASE_KIT_SHA`)
-      assert.equal(step.with.artifact, '${{ ' + artifact + ' }}')
-      if (registry === 'rubygems') assert.equal(step.with.owner, '${{ needs.release.outputs.rubygems-owner }}')
+      assert.equal(job.steps[0].with.artifact, '${{ needs.' + job.needs + '.outputs.artifact }}')
     }
-    if (jobs.pypi) assert.equal(local.pypi[0].name, 'ledger-py-core')
+    if (file === 'release-with-pypi.yml') {
+      assert.equal(local.pypi[0].name, 'ledger-py-core')
+      assert.equal(local.rubygems[0].name, 'ledger-rails')
+      assert.equal(local.rubygemsOwner, '257293')
+    }
   })
 }
 
@@ -80,27 +99,7 @@ test('CI runs product jobs directly and skips only the local Changesets branch o
     "github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository")
 })
 
-test('the release gate and build jobs have read-only access', () => {
-  const release = parseWorkflow(read('.github/workflows/release.yml'))
-  const build = parseWorkflow(read('.github/workflows/build-distributions.yml'))
-  assert.deepEqual(build.permissions, { contents: 'read' })
-  assert.deepEqual(release.permissions, {})
-  for (const name of ['gate', 'version-pr', 'tag', 'rubygems-build', 'pypi-build']) {
-    const permissions = release.jobs[name].permissions
-    assert.equal(permissions.contents, 'read')
-    assert.ok(Object.values(permissions).every(scope => scope === 'read'), name)
-  }
-  assert.equal(release.jobs.app.permissions.attestations, 'write')
-  assert.equal(release.jobs.npm.permissions.attestations, undefined)
-  assert.equal(release.jobs.rubygems, undefined)
-})
-
-test('the caller receives the gem artifact and owner for the shared publishing action', () => {
-  const release = parseWorkflow(read('.github/workflows/release.yml'))
-  const outputs = release.on.workflow_call.outputs
-  assert.equal(outputs['rubygems-artifact'].value, '${{ jobs.rubygems-build.outputs.artifact }}')
-  assert.equal(outputs['rubygems-owner'].value, '${{ jobs.gate.outputs.rubygems-owner }}')
-  assert.equal(release.jobs.gate.outputs['rubygems-owner'], '${{ inputs.rubygems-owner }}')
+test('the RubyGems action downloads the artifact and configures the owner', () => {
   const action = parseWorkflow(read('actions/publish-rubygems/action.yml'))
   assert.equal(action.inputs.artifact.required, true)
   const [download, ruby, credentials] = action.runs.steps
@@ -108,4 +107,20 @@ test('the caller receives the gem artifact and owner for the shared publishing a
   assert.deepEqual(download.with, { name: '${{ inputs.artifact }}', path: 'dist/gems' })
   assert.match(ruby.uses, /^ruby\/setup-ruby@/)
   assert.equal(credentials.with.owner, '${{ inputs.owner }}')
+})
+
+test('each publisher consumes the exact commit or the artifact from its own read-only build', () => {
+  const build = parseWorkflow(read('.github/workflows/build-distributions.yml'))
+  assert.deepEqual(build.permissions, { contents: 'read' })
+  assert.equal(build.jobs.build.env.DISTRIBUTION_PACKAGES, '${{ inputs.packages }}')
+  for (const target of ['npm', 'app', 'pypi', 'rubygems']) {
+    const action = parseWorkflow(read('actions/publish-' + target + '/action.yml'))
+    const { steps } = action.runs
+    const upload = target === 'pypi' || target === 'rubygems'
+    assert.equal(action.inputs[upload ? 'artifact' : 'sha'].required, true)
+    if (upload) assert.equal(steps[0].with.name, '${{ inputs.artifact }}')
+    const checkout = (upload ? build.jobs.build.steps : steps).find(step => step.uses?.startsWith('actions/checkout@'))
+    assert.equal(checkout.with.ref, '${{ inputs.sha }}')
+    assert.equal(checkout.with['persist-credentials'], false)
+  }
 })

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { mergedVersionPR, createVersionTag, requireUploadJobs, verifyMainCI } from '../actions/release-control/index.mjs'
+import { mergedVersionPR, createVersionTag, verifyMainCI } from '../actions/release-control/index.mjs'
 
 const repo = 'ember-workbench/skillsaw'
 const sha = 'a'.repeat(40)
@@ -126,7 +126,7 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
     return spawnSync(process.execPath, ['--import', mock, action], {
       cwd: root,
       env: { ...process.env, GITHUB_REPOSITORY: repo, GITHUB_API_URL: 'https://api.github.com', GITHUB_EVENT_NAME: event,
-        RELEASE_INPUTS: JSON.stringify({ npm: true }), GITHUB_REF_NAME: tag, GITHUB_OUTPUT: output, INPUT_OPERATION: 'check', INPUT_TOKEN: 'fixture',
+        GITHUB_REF: event === 'push' ? 'refs/tags/' + tag : 'refs/heads/main', GITHUB_REF_NAME: tag, GITHUB_OUTPUT: output, INPUT_OPERATION: 'check', INPUT_TOKEN: 'fixture',
         FIXTURE_CONCLUSION: conclusion, ...extra },
       encoding: 'utf8',
     })
@@ -134,14 +134,10 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   const passing = execute('success')
   assert.equal(passing.status, 0, passing.stderr)
   const outputs = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')))
-  assert.deepEqual(outputs, { sha: commit, ready: 'true' })
-  const pypi = { RELEASE_INPUTS: JSON.stringify({ npm: true, pypi: 'python/cli fixture-cli' }) }
-  writeFileSync(join(root, '.github/workflows/release.yml'), 'jobs: { release: {} }')
-  const missing = execute('success', 'v1.2.4', 'push', pypi)
-  assert.equal(missing.status, 1)
-  assert.match(missing.stderr, /pypi upload job/)
-  writeFileSync(join(root, '.github/workflows/release.yml'), 'jobs: { release: {}, pypi: { needs: release } }')
-  assert.equal(execute('success', 'v1.2.4', 'push', pypi).status, 0)
+  assert.deepEqual(outputs, { sha: commit, ready: 'true', version: '1.2.4', publish: 'true' })
+  const branch = execute('success', 'v1.2.4', 'push', { GITHUB_REF: 'refs/heads/v1.2.4' })
+  assert.equal(branch.status, 1)
+  assert.equal(readFileSync(output, 'utf8'), '')
   const pending = execute('cancelled')
   assert.equal(pending.status, 1)
   assert.match(pending.stderr, /ci.yml: cancelled/)
@@ -153,6 +149,7 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.equal(execute('success', 'main', 'workflow_run').status, 0)
   assert.match(readFileSync(output, 'utf8'), /^pending-changesets=false$/m)
   assert.match(readFileSync(output, 'utf8'), /^version-pr=42$/m)
+  assert.match(readFileSync(output, 'utf8'), /^publish=false$/m)
   const autoTag = (slug, verified = commit) => execute('success', 'main', 'workflow_run', {
     INPUT_OPERATION: 'tag', INPUT_SHA: verified, 'INPUT_TAG-TOKEN': 'write', 'INPUT_APP-SLUG': slug,
   })
@@ -183,17 +180,3 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.equal(execute('success').status, 1, 'a tag outside main cannot publish')
   assert.equal(readFileSync(output, 'utf8'), '')
 })
-
-for (const registry of ['pypi', 'rubygems']) {
-  test(`${registry} uploads need the release job and can use custom steps`, () => {
-    const config = { pypi: [], rubygems: [], [registry]: [{}] }
-    const check = jobs => requireUploadJobs({ jobs }, config)
-    const release = {}
-    assert.throws(() => check({ release }), /upload job/)
-    assert.throws(() => check({ release, [registry]: { needs: 'other' } }), /needs: release/)
-    assert.throws(() => check({ [registry]: { needs: 'release' } }), /upload job/)
-    for (const needs of ['release', ['release', 'review']]) {
-      check({ release, [registry]: { needs, steps: [{ run: 'custom-upload' }] } })
-    }
-  })
-}

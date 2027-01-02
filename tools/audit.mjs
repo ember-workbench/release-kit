@@ -224,7 +224,7 @@ export function judge(result) {
   ]) {
     for (const p of list) {
       // RubyGems.org creates a new gem through OIDC only when the workflow names its owner.
-      const owner = label === 'RubyGems' && !result.rubygemsOwner ? '. A new gem needs "rubygems-owner" in the release workflow' : ''
+      const owner = label === 'RubyGems' && !result.rubygemsOwner ? '. A new gem needs "owner" on publish-rubygems' : ''
       if (!p.exists) problems.push(`${label} ${p.name}: not published${owner}`)
       else if (!p.attested) problems.push(`${label} ${p.name}: latest ${p.version} has no attestation (not OIDC)`)
       if (p.exists && p.local && compareVersions(p.local, p.version) > 0)

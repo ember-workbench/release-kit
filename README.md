@@ -43,7 +43,7 @@ The [desktop app example](examples/release-app.yml) uses manual tags.
 6. Give each push to `main` a unique concurrency group, as in [ci.yml](examples/ci.yml).
 7. Include each check that must block a release in `ci.yml`.
 8. Copy the release example for your targets to `.github/workflows/release.yml`.
-9. Declare the [release targets](#consumer-settings) under `jobs.release.with`.
+9. Keep the [publisher jobs](#consumer-settings) for your release targets.
 10. Replace each `RELEASE_KIT_SHA` in the callers with the same full kit commit SHA.
 11. Configure [trusted publishing](#registry-setup) for each registry you use.
 
@@ -114,107 +114,68 @@ If the tag already exists, another run of the release workflow after CI cannot t
 
 ## Release targets
 
-| Input | Result |
+| Caller job | Result |
 | --- | --- |
 | `npm` | The kit builds the workspace and packs unpublished versions. It tests the tarballs together, publishes those tarballs and creates a GitHub release. |
 | `pypi` | The kit builds wheels and source distributions. The kit saves only new versions in an artifact. The caller publishes those files and creates attestations. |
 | `rubygems` | A read-only job builds the gems and selects unpublished versions. The caller signs and publishes those gems. |
 | `app` | The kit builds the desktop app on each specified runner. It creates attestations and attaches the files to the GitHub release. |
 
-### Registry setup
-
-Each registry needs a trusted publisher for the consumer repository.
-
-| Registry | Workflow file | Environment | Additional requirements |
-| --- | --- | --- | --- |
-| [npm](https://docs.npmjs.com/trusted-publishers/#troubleshooting) | `release.yml` in the consumer repository | None | The caller and the publishing job need `id-token: write`. The optional `npm-token` secret provides a fallback. |
-| [PyPI](https://docs.pypi.org/trusted-publishers/troubleshooting/#reusable-workflows-on-github) | `release.yml` in the consumer repository | `release` | The caller needs a `pypi` job with `needs: release` and `id-token: write`. |
-| [RubyGems](https://guides.rubygems.org/trusted-publishing/#using-reusable-workflows) | `release.yml` in the consumer repository | `release` | For a pending trusted publisher, `rubygems-owner` must contain the numeric account ID of the owner. |
-
-The [multi-registry example](examples/release-with-pypi.yml) shows both upload jobs.
-For each configured Python or Ruby registry, include its upload job in the consumer repository's `release.yml`.
-Each upload job needs `needs: release`, the `release` environment and `id-token: write`.
-The kit checks the job dependency before it creates a tag or publishes packages.
-
-- The `pypi` job passes `pypi-artifact` to the `publish-pypi` Action.
-- The `rubygems` job passes `rubygems-artifact` and `rubygems-owner` to the `publish-rubygems` Action.
-
-Each job skips the upload when its artifact name is empty.
-For RubyGems, keep the consumer repository as the trusted publisher.
-Leave the optional workflow repository fields blank.
-
 ### Consumer settings
 
-The caller declares all release targets under `jobs.release.with`.
-The local tools read literal values from the YAML file. They cannot evaluate GitHub Actions expressions.
+The `release` job checks CI, updates the version PR and creates automatic tags.
+Only a verified tag push sets `publish` to `true`.
+The `sha` output identifies the verified commit. The `version` output contains the tag version without the `v` prefix.
 
-#### npm
+| Input to `release` | Default | Purpose |
+| --- | --- | --- |
+| `automatic-tags` | `false` | Tag a verified version PR merge. |
+| `version-files` | `packages/*` | Select public package manifests, an app manifest or both. |
+| `node-version` | `24` | Select Node.js for Changesets. |
 
-The [npm example](examples/release.yml) enables automatic tagging.
-
-```yaml
-with:
-  npm: true
-  automatic-tags: true
-```
-
-All public npm packages and the desktop app share one version tag.
+All selected manifests must have the same version.
+For a combined release, use `version-files: packages/* app/package.json`.
 Python packages and Ruby gems can have independent versions.
 
-#### Multiple registries
+Each publisher or distribution build depends on `release`.
+The caller checks `needs.release.outputs.publish == 'true'` and passes `needs.release.outputs.sha` to the job.
+The caller also serializes tag runs until all jobs finish.
 
-Each line under `pypi` or `rubygems` contains a directory and a registry name.
-Spaces separate the fields. A third field on a RubyGems line can replace the default gemspec filename, `<name>.gemspec`.
-The kit ignores directories that you omit from these lists.
+| Example | Settings |
+| --- | --- |
+| [npm](examples/release.yml) | The `publish-npm` Action defaults to `packages/*` and `pnpm build`. Set `packages`, `build`, `node-version` or `legal-files` as necessary. |
+| [Multiple registries](examples/release-with-pypi.yml) | Each read-only build takes `registry`, `packages` and optional `prebuild` and `node-version` inputs. Each upload job uses its build's `artifact` output. |
+| [Desktop app](examples/release-app.yml) | Set `runs-on` in the caller. Give `publish-app` the `build` command and `artifacts` glob. Use a matrix for multiple runners. |
 
-```yaml
-with:
-  npm: true
-  automatic-tags: true
-  node-version: '22'
-  legal-files: LICENSE
-  pypi: |
-    python/ledger-core     ledger-py-core
-    python/ledger-django   ledger-django
-    python/ledger-fastapi  ledger-fastapi
-  rubygems: ruby/ledger-rails ledger-rails
-  rubygems-owner: '257293' # Replace with your numeric ID or omit for existing gems.
-```
+For npm, separate required legal filenames with spaces.
+For Python and Ruby, list one directory and registry name per line under `packages`.
+An optional third field on a Ruby line replaces the default gemspec filename, `<name>.gemspec`.
+The upload job skips publication when the build returns an empty artifact name.
 
-#### Desktop app
+### Registry setup
 
-The [desktop app example](examples/release-app.yml) uses the `release` environment and manual tags.
+Each trusted publisher uses `release.yml` in the consumer repository.
+Only the publishing jobs need `id-token: write`.
 
-```yaml
-with:
-  app: true
-  node-version: '24.11.1'
-  app-build: pnpm package:desktop
-  app-artifacts: desktop/out/Kiln-*
-  app-os: macos-latest
-```
-
-#### Release inputs
-
-| Input | Meaning | Default |
+| Registry | Environment | Additional settings |
 | --- | --- | --- |
-| `repo` | Repository name in `owner/name` format. Local tools read the GitHub URL of `origin` if you omit this input. | Consumer repository |
-| `node-version` | Node.js version | `'24'` |
-| `automatic-tags` | Create a version tag after a verified version PR merge passes CI. | `false` |
-| `npm` | Publish public npm packages. | `false` |
-| `npm-packages` | Path pattern for npm packages | `packages/*` |
-| `npm-tag` | Version rule for public npm packages. The kit supports only `fixed`. | `fixed` |
-| `npm-build` | Command to build npm packages | `pnpm build` |
-| `legal-files` | Required filenames in each npm tarball, separated by spaces | None |
-| `pypi` | List of Python packages | None |
-| `rubygems` | List of Ruby gems | None |
-| `rubygems-owner` | RubyGems account ID | None |
-| `prebuild` | Command to run before each Python or Ruby build | None |
-| `app` | Build a desktop app. | `false` |
-| `app-version` | Path to the desktop app manifest | `app/package.json` |
-| `app-os` | Runner names, separated by spaces | `ubuntu-latest` |
-| `app-build` | Command to build the desktop app | Required for desktop apps |
-| `app-artifacts` | File pattern for the desktop app artifacts | Required for desktop apps |
+| [npm](https://docs.npmjs.com/trusted-publishers/) | None | The optional `npm-token` input provides a fallback. The job needs `contents: write` for the GitHub release. |
+| [PyPI](https://docs.pypi.org/trusted-publishers/) | `release` | The `pypi` job calls `publish-pypi` with its artifact. |
+| [RubyGems](https://guides.rubygems.org/trusted-publishing/) | `release` | Leave the optional workflow repository fields blank. For a pending publisher, set `owner` on `publish-rubygems` to the numeric account ID. |
+
+### Update an existing caller
+
+The new workflow changes the caller inputs. Update the jobs and their kit pins in the same PR.
+The local tools read literal settings from the caller. They cannot evaluate GitHub Actions expressions.
+
+1. Keep the existing `release.yml` filename, release App and version branch.
+2. Copy the matching example's concurrency settings and jobs.
+3. Move registry settings from `jobs.release.with` to the corresponding build and upload jobs.
+4. Set `version-files` if the existing version manifests differ from `packages/*`.
+5. Retain the existing automatic tagging setting and package lists.
+6. Pin all kit references in the release caller to the same commit SHA.
+
+The next green push to `main` can refresh the existing version PR.
 
 ### Local tools
 

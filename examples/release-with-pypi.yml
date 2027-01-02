@@ -12,32 +12,55 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.event_name == 'push' && 'workbench-release-publish' || format('workbench-release-prepare-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 jobs:
   release:
     uses: ember-workbench/release-kit/.github/workflows/release.yml@RELEASE_KIT_SHA
     permissions:
       actions: read
-      attestations: write
-      contents: write
+      contents: read
       pull-requests: read
-      id-token: write
     with:
-      npm: true
-      automatic-tags: true
       node-version: '22'
-      legal-files: LICENSE
-      pypi: |
-        python/ledger-core     ledger-py-core
-        python/ledger-django   ledger-django
-        python/ledger-fastapi  ledger-fastapi
-      rubygems: ruby/ledger-rails ledger-rails
-      rubygems-owner: '257293' # Replace with your numeric ID or omit for existing gems.
+      automatic-tags: true
     secrets:
       release-app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  pypi:
+  npm:
     needs: release
-    if: ${{ !cancelled() && needs.release.outputs.pypi-artifact != '' }}
+    if: &publish needs.release.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ember-workbench/release-kit/actions/publish-npm@RELEASE_KIT_SHA
+        with:
+          sha: ${{ needs.release.outputs.sha }}
+          node-version: '22'
+          legal-files: LICENSE
+
+  pypi-build:
+    needs: release
+    if: *publish
+    uses: ember-workbench/release-kit/.github/workflows/build-distributions.yml@RELEASE_KIT_SHA
+    permissions:
+      contents: read
+    with:
+      sha: ${{ needs.release.outputs.sha }}
+      registry: pypi
+      node-version: '22'
+      packages: |
+        python/ledger-core     ledger-py-core
+        python/ledger-django   ledger-django
+        python/ledger-fastapi  ledger-fastapi
+
+  pypi:
+    needs: pypi-build
+    if: needs.pypi-build.outputs.artifact != ''
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -45,11 +68,23 @@ jobs:
     steps:
       - uses: ember-workbench/release-kit/actions/publish-pypi@RELEASE_KIT_SHA
         with:
-          artifact: ${{ needs.release.outputs.pypi-artifact }}
+          artifact: ${{ needs.pypi-build.outputs.artifact }}
+
+  rubygems-build:
+    needs: release
+    if: *publish
+    uses: ember-workbench/release-kit/.github/workflows/build-distributions.yml@RELEASE_KIT_SHA
+    permissions:
+      contents: read
+    with:
+      sha: ${{ needs.release.outputs.sha }}
+      registry: rubygems
+      node-version: '22'
+      packages: ruby/ledger-rails ledger-rails
 
   rubygems:
-    needs: release
-    if: ${{ !cancelled() && needs.release.outputs.rubygems-artifact != '' }}
+    needs: rubygems-build
+    if: needs.rubygems-build.outputs.artifact != ''
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -57,5 +92,5 @@ jobs:
     steps:
       - uses: ember-workbench/release-kit/actions/publish-rubygems@RELEASE_KIT_SHA
         with:
-          artifact: ${{ needs.release.outputs.rubygems-artifact }}
-          owner: ${{ needs.release.outputs.rubygems-owner }}
+          artifact: ${{ needs.rubygems-build.outputs.artifact }}
+          owner: '257293'

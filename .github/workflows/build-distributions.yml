@@ -11,10 +11,16 @@ on:
         description: The commit verified by preparation.
         required: true
         type: string
-      release-inputs:
-        description: Original release declarations from the caller.
+      packages:
+        description: One directory and registry name per line. Gems can include a gemspec filename.
         required: true
         type: string
+      prebuild:
+        type: string
+        default: ''
+      node-version:
+        type: string
+        default: '24'
     outputs:
       artifact:
         description: Name of the artifact or an empty string when everything was already published.
@@ -30,9 +36,13 @@ jobs:
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id != '' && env.ARTIFACT_NAME || '' }}
     env:
-      RELEASE_INPUTS: ${{ inputs.release-inputs }}
+      DISTRIBUTION_PACKAGES: ${{ inputs.packages }}
+      PREBUILD: ${{ inputs.prebuild }}
       ARTIFACT_NAME: workbench-${{ inputs.registry }}-${{ github.run_attempt }}
     steps:
+      - name: Require the verified tag commit
+        if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v') || inputs.sha != github.sha
+        run: exit 1
       - name: Validate input
         if: inputs.registry != 'pypi' && inputs.registry != 'rubygems'
         run: |
@@ -43,16 +53,16 @@ jobs:
           ref: ${{ inputs.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        if: fromJSON(inputs.release-inputs).prebuild != ''
+        if: inputs.prebuild != ''
         with:
           run_install: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: fromJSON(inputs.release-inputs).prebuild != ''
+        if: inputs.prebuild != ''
         with:
-          node-version: ${{ fromJSON(inputs.release-inputs)['node-version'] }}
+          node-version: ${{ inputs.node-version }}
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-        if: fromJSON(inputs.release-inputs).prebuild != ''
+        if: inputs.prebuild != ''
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}

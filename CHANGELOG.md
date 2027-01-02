@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The caller now signs and publishes gems. Add the `rubygems` job from the [multi-registry example](examples/release-with-pypi.yml) when you update the kit.
+- The release workflow now returns `publish`, `sha` and `version`. [Update the caller](README.md#update-an-existing-caller) when you change the kit pin.
+- Consumer jobs call the npm, PyPI, RubyGems and desktop publishing Actions. Python and Ruby builds retain read-only permissions.
 - The Pages workflow accepts `fetch-depth`. The default is `1`. A value of `0` fetches all Git history and tags.
 - The CI example skips product tests for PRs from the local `changeset-release/main` branch.
 - The kit no longer provides the `changes.yml` workflow or the `check-version-pr` Action.
