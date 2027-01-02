@@ -675,7 +675,7 @@ mark.fb-quote{background:var(--accent-soft);color:inherit;text-decoration:underl
 @media print{.fb-n,.fb-from{border:0;padding:0;background:none}}
 </style><!-- /skillsaw:style -->
 </head>
-<body><!-- skillsaw:crumbs --><nav class="sk-crumbs" aria-label="Breadcrumb"><ol><li><a href="../../index.html#group-not-placed">Not placed</a></li><li><span aria-current="page">One release version for npm, Ruby and Python</span></li></ol></nav><style>.sk-crumbs{max-width:1180px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-left,0px)) 0;font-size:13px;color:var(--muted)}.sk-crumbs ol{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0}.sk-crumbs li+li::before{content:"\203A";margin-right:4px;color:var(--muted)}.sk-crumbs a{color:var(--accent);text-decoration:none}.sk-crumbs a:hover{text-decoration:underline}.sk-crumbs [aria-current]{color:var(--muted)}</style><script type="application/json" class="sk-nav">{"here":"idea/2027-01-02-lockstep-versioning","kb":"../../index.html","groups":[{"title":"Not placed","projects":[{"title":"One release version for npm, Ruby and Python","href":"../../index.html#p-idea-2027-01-02-lockstep-versioning","docs":[{"key":"idea/2027-01-02-lockstep-versioning","label":"Idea","title":"One release version for npm, Ruby and Python","href":"#","status":"In review","state":"in-review"}]}]}],"steps":[{"id":"idea","title":"Idea","state":"current","note":"In review"},{"id":"prd","title":"PRD","state":"todo","note":"No PRD yet"},{"id":"adr","title":"Decisions","state":"skipped","note":"No ADR"},{"id":"tickets","title":"Tickets","state":"todo","note":"No work items yet"},{"id":"build","title":"Build","state":"todo","note":"No work items yet"},{"id":"polish","title":"Polish","state":"todo","note":"No pull request yet"},{"id":"prove","title":"Prove","state":"todo","note":"No Q/A steps and no walkthrough yet"},{"id":"rollout","title":"Rollout","state":"todo","note":"No release one-pager yet"}],"next":"idea","nextSkill":"idea"}</script><script type="application/json" class="sk-share">{"key":"idea/2027-01-02-lockstep-versioning","title":"One release version for npm, Ruby and Python","links":[]}</script><!-- /skillsaw:crumbs -->
+<body><!-- skillsaw:crumbs --><nav class="sk-crumbs" aria-label="Breadcrumb"><ol><li><a href="../../index.html#group-not-placed">Not placed</a></li><li><span aria-current="page">One release version for npm, Ruby and Python</span></li></ol></nav><style>.sk-crumbs{max-width:1180px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-left,0px)) 0;font-size:13px;color:var(--muted)}.sk-crumbs ol{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0}.sk-crumbs li+li::before{content:"\203A";margin-right:4px;color:var(--muted)}.sk-crumbs a{color:var(--accent);text-decoration:none}.sk-crumbs a:hover{text-decoration:underline}.sk-crumbs [aria-current]{color:var(--muted)}</style><script type="application/json" class="sk-nav">{"here":"idea/2027-01-02-lockstep-versioning","kb":"../../index.html","groups":[{"title":"Not placed","projects":[{"title":"One release version for npm, Ruby and Python","href":"../../index.html#p-idea-2027-01-02-lockstep-versioning","docs":[{"key":"idea/2027-01-02-lockstep-versioning","label":"Idea","title":"One release version for npm, Ruby and Python","href":"#","status":"Accepted","state":"accepted"}]}]}],"steps":[{"id":"idea","title":"Idea","state":"done","note":"Accepted"},{"id":"prd","title":"PRD","state":"current","note":"No PRD yet"},{"id":"adr","title":"Decisions","state":"skipped","note":"No ADR"},{"id":"tickets","title":"Tickets","state":"todo","note":"No work items yet"},{"id":"build","title":"Build","state":"todo","note":"No work items yet"},{"id":"polish","title":"Polish","state":"todo","note":"No pull request yet"},{"id":"prove","title":"Prove","state":"todo","note":"No Q/A steps and no walkthrough yet"},{"id":"rollout","title":"Rollout","state":"todo","note":"No release one-pager yet"}],"next":"prd","nextSkill":"prd"}</script><script type="application/json" class="sk-share">{"key":"idea/2027-01-02-lockstep-versioning","title":"One release version for npm, Ruby and Python","links":[]}</script><!-- /skillsaw:crumbs -->
 <div class="shell">
 <nav class="toc" aria-label="Contents"></nav>
 <main class="sheet">
@@ -685,7 +685,7 @@ mark.fb-quote{background:var(--accent-soft);color:inherit;text-decoration:underl
   <h1>One release version for npm, Ruby and Python</h1>
   <p class="lead">The Changesets version PR should show the version that each participating npm package, gem and Python package will publish.</p>
   <dl class="meta">
-    <div><dt>Status</dt><dd data-meta="status" data-status="in-review"><span class="tag">In review</span></dd></div>
+    <div><dt>Status</dt><dd data-meta="status" data-status="accepted"><span class="tag">Accepted</span></dd></div>
     <div><dt>Owner</dt><dd data-meta="owner">Kenneth Buck</dd></div>
     <div><dt>Updated</dt><dd data-meta="date">2027-01-02</dd></div>
     <div><dt>PRD</dt><dd data-meta="prd">None</dd></div>
@@ -761,9 +761,12 @@ mark.fb-quote{background:var(--accent-soft);color:inherit;text-decoration:underl
 <section id="open-questions">
   <h2>Open Questions</h2>
   <div class="authored" data-author="human" data-ste="off"><p id="open-questions-p1">What can be standardized and what genuinely differs?</p></div>
-  <p>Three proposals need review.</p><ul><li><strong>Participation.</strong> Should consumers opt in with two workflow inputs that reuse publishing lists through YAML anchors?</li>
-<li><strong>Dependencies.</strong> Should the kit update exact internal pins and stop for review when a compatibility range excludes the new version?</li>
-<li><strong>Prereleases.</strong> Should the kit accept only stable X.Y.Z versions for native packages initially?</li></ul>
+  <p>The review settled all three questions.</p>
+  <ul>
+    <li>Consumers opt in with two workflow inputs. YAML anchors let them reuse their publishing lists.</li>
+    <li>The kit updates exact internal pins. It preserves compatibility ranges and stops for review if a range excludes the new version.</li>
+    <li>The first implementation accepts only stable X.Y.Z versions for participating native packages.</li>
+  </ul>
 </section>
 
 <section id="interview">
@@ -789,11 +792,12 @@ mark.fb-quote{background:var(--accent-soft);color:inherit;text-decoration:underl
 
 <section id="changelog">
   <h2>Changes</h2>
-  <p>In review on 2027-01-02.</p>
+  <p>Accepted on 2027-01-02.</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Date</th><th>Author</th><th>Change</th></tr></thead>
     <tbody>
       <tr><td>2027-01-02</td><td>Kenneth Buck</td><td>Submitted the idea and consumer inventory for review.</td></tr>
+      <tr><td>2027-01-02</td><td>Kenneth Buck</td><td>Accepted the idea and the three recommendations.</td></tr>
     </tbody>
   </table></div>
 </section>
