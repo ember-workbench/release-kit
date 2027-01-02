@@ -1,0 +1,50 @@
+name: Publish desktop app
+description: Build the verified commit, attest the files and attach them to the GitHub release.
+inputs:
+  sha:
+    description: Commit authorized by the release workflow.
+    required: true
+  node-version:
+    description: Node.js version.
+    default: '24'
+  build:
+    description: Desktop build command.
+    required: true
+  artifacts:
+    description: Artifact glob relative to the workspace.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Require the verified tag commit
+      if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/v') || inputs.sha != github.sha
+      shell: bash
+      run: exit 1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.sha }}
+        persist-credentials: false
+    - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      with:
+        run_install: false
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Build desktop artifacts
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+        ARTIFACTS: ${{ inputs.artifacts }}
+      run: node "$GITHUB_ACTION_PATH/build.mjs"
+    - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-path: ${{ inputs.artifacts }}
+    - name: Create the GitHub release
+      shell: bash
+      env:
+        INPUT_ARTIFACTS: ${{ inputs.artifacts }}
+        INPUT_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/../github-release/index.mjs"

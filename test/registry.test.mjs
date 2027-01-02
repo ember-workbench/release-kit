@@ -172,12 +172,12 @@ describe('trust.mjs and claim.mjs', () => {
     assert.match(text, /Repository owner: ember-workbench +Repository name: benchdog +Workflow filename: release\.yml +Environment: release/)
     assert.doesNotMatch(text, /Workflow Repository Owner|Workflow Repository Name/)
     // The release also needs the ID of the account, or RubyGems.org refuses to create the gem.
-    assert.match(text, /release workflow needs "rubygems-owner": the ID of your account/)
+    assert.match(text, /publish-rubygems needs "owner": the ID of your account/)
     const owned = registryForms(
       { ...config, rubygemsOwner: '257293' },
       { rubygems: new Map([['benchdog-rails', { exists: false }]]) },
     ).join('\n')
-    assert.doesNotMatch(owned, /needs "rubygems-owner"/)
+    assert.doesNotMatch(owned, /needs "owner"/)
   })
 
   it('claims a name with a deprecated 0.0.0 stub, trust and the lockdown, in that order', () => {
@@ -271,7 +271,7 @@ describe('audit.mjs', () => {
       assert.deepEqual(result.problems, [
         'PyPI benchdog: latest 0.1.0 has no attestation (not OIDC)',
         'RubyGems benchdog: latest 0.1.0 has no attestation (not OIDC)',
-        'RubyGems benchdog-rails: not published. A new gem needs "rubygems-owner" in the release workflow',
+        'RubyGems benchdog-rails: not published. A new gem needs "owner" on publish-rubygems',
         '.github/workflows/bootstrap-publish.yml is there: delete it',
       ])
       assert.ok(result.warnings.includes('PyPI benchdog: 0.1.1 in the repo is newer than 0.1.0 on the registry'))

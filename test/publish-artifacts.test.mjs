@@ -15,7 +15,7 @@ test('runs the consumer build command from the consumer root', t => {
   mkdirSync(packageDir, { recursive: true })
   const build = fileURLToPath(new URL('../actions/publish-npm/build.mjs', import.meta.url))
   const run = spawnSync(process.execPath, [build], { cwd: root, encoding: 'utf8',
-    env: { ...process.env, GITHUB_REPOSITORY: 'example/cli', RELEASE_INPUTS: JSON.stringify({ npm: true, 'npm-build': 'printf "built" > packages/cli/output' }) },
+    env: { ...process.env, GITHUB_REPOSITORY: 'example/cli', BUILD: 'printf "built" > packages/cli/output' },
    })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(readFileSync(join(packageDir, 'output'), 'utf8'), 'built')
@@ -45,7 +45,7 @@ console.log(join(dir, packed.filename))
   }\n`)
   return spawnSync(process.execPath, ['--import', registry, publisher, '--verify-install', '--dry-run'], {
     cwd: root,
-    env: { ...process.env, GITHUB_REPOSITORY: 'example/cli', RELEASE_INPUTS: '{"npm":true}', PATH: `${bin}:${process.env.PATH}`, npm_config_offline: 'true', npm_config_cache: join(root, 'cache') },
+    env: { ...process.env, GITHUB_REPOSITORY: 'example/cli', PATH: `${bin}:${process.env.PATH}`, npm_config_offline: 'true', npm_config_cache: join(root, 'cache') },
     encoding: 'utf8',
   })
 }
@@ -62,4 +62,20 @@ test('a consumer install failure stops before attempting any publishes', t => {
   assert.notEqual(run.status, 0)
   assert.match(run.stderr, /ENOTCACHED/)
   assert.doesNotMatch(run.stdout, /would publish @release-kit-fixture/)
+})
+
+test('desktop builds validate the artifact glob before running the command', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'release-kit-desktop-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const build = fileURLToPath(new URL('../actions/publish-app/build.mjs', import.meta.url))
+  const run = artifacts => spawnSync(process.execPath, [build], {
+    cwd, encoding: 'utf8',
+    env: { ...process.env, GITHUB_REPOSITORY: 'example/app', BUILD: 'printf built > app.zip', ARTIFACTS: artifacts },
+  })
+  const invalid = run('../*.zip')
+  assert.notEqual(invalid.status, 0)
+  assert.match(invalid.stderr, /app-artifacts/)
+  const valid = run('*.zip')
+  assert.equal(valid.status, 0, valid.stderr)
+  assert.equal(readFileSync(join(cwd, 'app.zip'), 'utf8'), 'built')
 })

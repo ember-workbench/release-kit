@@ -2,7 +2,7 @@ name: Publish Python distributions
 description: Upload the kit's verified artifact from the consumer's trusted publishing job.
 inputs:
   artifact:
-    description: Name returned by the release workflow.
+    description: Name returned by the distribution build.
     required: true
 runs:
   using: composite

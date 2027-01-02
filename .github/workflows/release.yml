@@ -1,87 +1,37 @@
-name: Release Workbench packages and apps
+name: Coordinate Workbench releases
 
 on:
   workflow_call:
     inputs:
-      repo:
-        type: string
-        default: ''
       node-version:
         type: string
         default: '24'
-      npm:
-        type: boolean
-        default: false
-      npm-packages:
+      version-files:
+        description: Workspace package directory pattern or app manifest, or both separated by a space.
         type: string
         default: 'packages/*'
-      npm-build:
-        type: string
-        default: 'pnpm build'
-      npm-tag:
-        type: string
-        default: 'fixed'
-      legal-files:
-        type: string
-        default: ''
-      pypi:
-        type: string
-        default: ''
-      rubygems:
-        type: string
-        default: ''
-      rubygems-owner:
-        type: string
-        default: ''
-      prebuild:
-        type: string
-        default: ''
-      app:
-        type: boolean
-        default: false
-      app-version:
-        type: string
-        default: 'app/package.json'
-      app-build:
-        type: string
-        default: ''
-      app-artifacts:
-        type: string
-        default: ''
-      app-os:
-        type: string
-        default: 'ubuntu-latest'
       automatic-tags:
-        description: Tag approved version PR merges automatically.
-        default: false
         type: boolean
+        default: false
     secrets:
       release-app-private-key:
         description: GitHub App private key for version PR and tag writes.
         required: false
-      npm-token:
-        description: Optional fallback for packages without npm trusted publishing configured.
-        required: false
-
     outputs:
-      pypi-artifact:
-        description: Artifact containing unpublished PyPI distributions for the caller to upload.
-        value: ${{ jobs.pypi-build.outputs.artifact }}
-      rubygems-artifact:
-        description: Artifact containing unpublished gems for the caller to sign and publish.
-        value: ${{ jobs.rubygems-build.outputs.artifact }}
-      rubygems-owner:
-        description: Account ID for pending RubyGems trusted publishers.
-        value: ${{ jobs.gate.outputs.rubygems-owner }}
+      publish:
+        description: True only for a verified tag push.
+        value: ${{ jobs.gate.outputs.publish }}
+      sha:
+        description: Verified commit SHA.
+        value: ${{ jobs.gate.outputs.sha }}
+      version:
+        description: Verified tag version without the v prefix.
+        value: ${{ jobs.gate.outputs.version }}
 
 permissions: {}
 
 env:
-  RELEASE_INPUTS: ${{ toJSON(inputs) }}
-
-concurrency:
-  group: ${{ github.event_name == 'push' && 'workbench-release-publish' || format('workbench-release-prepare-{0}', github.run_id) }}
-  cancel-in-progress: false
+  VERSION_FILES: ${{ inputs.version-files }}
 
 jobs:
   # Main and tags both require successful CI for the checked-out commit.
@@ -99,9 +49,9 @@ jobs:
       pull-requests: read
     outputs:
       ready: ${{ steps.check.outputs.ready }}
-      rubygems-owner: ${{ inputs.rubygems-owner }}
+      publish: ${{ steps.check.outputs.publish }}
       sha: ${{ steps.check.outputs.sha }}
-      app-runners: ${{ steps.check.outputs.app-runners }}
+      version: ${{ steps.check.outputs.version }}
       version-pr: ${{ steps.check.outputs.version-pr }}
       pending-changesets: ${{ steps.check.outputs.pending-changesets }}
     steps:
@@ -117,9 +67,6 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .release-kit
           persist-credentials: false
-      - &dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-        working-directory: .release-kit
       - name: Check automatic tagging configuration
         if: >-
           github.event_name == 'workflow_run' && inputs.automatic-tags &&
@@ -206,7 +153,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - *kit
-      - *dependencies
       - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         id: app-token
         with:
@@ -220,106 +166,3 @@ jobs:
           token: ${{ github.token }}
           tag-token: ${{ steps.app-token.outputs.token }}
           sha: ${{ needs.gate.outputs.sha }}
-
-  # Only tag pushes publish. Each target reads the verified commit.
-  npm:
-    name: Publish the verified npm release
-    needs: gate
-    if: >-
-      github.event_name == 'push' && needs.gate.outputs.ready == 'true' &&
-      inputs.npm
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.gate.outputs.sha }}
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ inputs.node-version }}
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
-      - name: Install npm with trusted publishing support
-        run: npm install -g 'npm@^11.5.1'
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
-      - *kit
-      - name: Build, verify, and publish the npm packages
-        uses: ./.release-kit/actions/publish-npm
-        with:
-          build: 'true'
-          npm-token: ${{ secrets.npm-token }}
-      - uses: ./.release-kit/actions/github-release
-        with:
-          token: ${{ github.token }}
-
-  pypi-build:
-    needs: gate
-    if: >-
-      github.event_name == 'push' && needs.gate.outputs.ready == 'true' &&
-      inputs.pypi != ''
-    uses: ./.github/workflows/build-distributions.yml
-    permissions:
-      contents: read
-    with:
-      registry: pypi
-      sha: ${{ needs.gate.outputs.sha }}
-      release-inputs: ${{ toJSON(inputs) }}
-
-  rubygems-build:
-    needs: gate
-    if: >-
-      github.event_name == 'push' && needs.gate.outputs.ready == 'true' &&
-      inputs.rubygems != ''
-    uses: ./.github/workflows/build-distributions.yml
-    permissions:
-      contents: read
-    with:
-      registry: rubygems
-      sha: ${{ needs.gate.outputs.sha }}
-      release-inputs: ${{ toJSON(inputs) }}
-
-  app:
-    name: Build and attach verified app artifacts
-    needs: gate
-    if: >-
-      github.event_name == 'push' && needs.gate.outputs.ready == 'true' &&
-      inputs.app
-    strategy:
-      matrix:
-        os: ${{ fromJSON(needs.gate.outputs.app-runners) }}
-    runs-on: ${{ matrix.os }}
-    environment: release
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.gate.outputs.sha }}
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ inputs.node-version }}
-          package-manager-cache: false
-      - run: pnpm install --frozen-lockfile
-      - *kit
-      - uses: ./.release-kit/actions/build-app
-        id: build
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ steps.build.outputs.artifacts }}
-      - uses: ./.release-kit/actions/github-release
-        with:
-          token: ${{ github.token }}
-          artifacts: ${{ steps.build.outputs.artifacts }}

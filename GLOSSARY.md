@@ -12,7 +12,7 @@ These terms apply to the [Ember Workbench release kit](README.md).
 | CI | Continuous integration. The `ci` workflow runs the checks that the consumer repository requires. |
 | commit SHA | The full Git identifier for a commit. A caller uses this identifier to select a specific kit revision. |
 | consumer repository | A repository that uses the kit to check changes, publish a release or deploy a site. |
-| desktop app | The software that the kit builds for the operating systems in `app-os`. |
+| desktop app | The software that the kit builds on the runners that the caller selects. |
 | full CI | All checks that the consumer repository requires for a push to `main`. |
 | manifest | A file that describes a package or desktop app. For example, `package.json` contains the version. |
 | PR | Pull request. A contributor or the release App proposes changes to a branch through a PR. |

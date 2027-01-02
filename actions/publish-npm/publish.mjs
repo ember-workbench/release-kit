@@ -49,14 +49,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { preflight, publishAll, stageRequired, succeeded } from './publish-plan.mjs'
-import { npmWorkspace, publicPackages, readConfig } from '../../lib/config.mjs'
+import { npmWorkspace, publicPackages, workflowConfig } from '../../lib/config.mjs'
 import { NPM, npmVersions } from '../../lib/registry.mjs'
 
 const DRY_RUN = process.argv.includes('--dry-run')
 const VERIFY_INSTALL = process.argv.includes('--verify-install')
 
 const root = process.cwd()
-const config = readConfig(root)
+const config = workflowConfig({
+  npm: true, 'npm-packages': process.env.NPM_PACKAGES, 'legal-files': process.env.LEGAL_FILES,
+}, process.env.GITHUB_REPOSITORY)
 
 // Provenance needs a CI provider with an OIDC token. Asking for it on a laptop
 // fails with a bare EUSAGE, so only request it where it can work -- and say so
@@ -71,6 +73,10 @@ const log = msg => process.stdout.write(`${msg}\n`)
 const workspacePackages = npmWorkspace(config, { root })
 const workspace = new Map(workspacePackages.map(({ manifest }) => [manifest.name, manifest]))
 const packages = publicPackages(workspacePackages)
+if (!packages.length) throw new Error('No public npm packages found')
+if (inCI && !DRY_RUN && packages.some(({ manifest }) => 'v' + manifest.version !== process.env.GITHUB_REF_NAME)) {
+  throw new Error('The npm package versions must match the tag')
+}
 
 log(`Publishing from ${config.npm.packagesDir}/ (${packages.length} public packages)`)
 log(inCI ? '  provenance: enabled (CI)' : '  ! not running in CI: provenance will be skipped')

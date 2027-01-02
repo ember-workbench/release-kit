@@ -110,7 +110,7 @@ export function registryForms(config, { pypi = new Map(), rubygems = new Map() }
     )
     if (!exists && !config.rubygemsOwner)
       lines.push(
-        '  release workflow needs "rubygems-owner": the ID of your account. RubyGems.org creates a new gem only for the owner that the workflow names.',
+        '  publish-rubygems needs "owner": the ID of your account. RubyGems.org creates a new gem only for the owner that the workflow names.',
       )
   }
   return lines

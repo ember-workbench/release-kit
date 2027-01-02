@@ -1,8 +1,0 @@
-name: Build Workbench app artifacts
-description: Run the consumer's app build and return the configured artifact glob.
-outputs:
-  artifacts:
-    description: Glob matching the app release artifacts.
-runs:
-  using: node24
-  main: index.mjs

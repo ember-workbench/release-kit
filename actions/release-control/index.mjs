@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { CONFIG, parseWorkflow, readConfig } from '../../lib/config.mjs'
+import { versionSources } from '../../lib/config.mjs'
 import { checkReleaseDiff, releaseVersion, versionPRApp } from '../../lib/version-pr.mjs'
 
 export async function verifyMainCI(request, { repo, sha }) {
@@ -71,14 +71,11 @@ async function main() {
   const request = githubRequest(base, token)
   const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const root = process.cwd()
-  const config = readConfig(root)
+  const config = versionSources(process.env.VERSION_FILES)
   const mainTip = execFileSync('git', ['rev-parse', 'refs/remotes/origin/main'], { encoding: 'utf8' }).trim()
   execFileSync('git', ['merge-base', '--is-ancestor', sha, mainTip])
 
   if (operation !== 'check' && operation !== 'tag') throw new Error(`Unknown release operation: ${operation}`)
-  if (config.pypi.length || config.rubygems.length) {
-    requireUploadJobs(parseWorkflow(readFileSync(join(root, CONFIG), 'utf8')), config)
-  }
   const problem = await verifyMainCI(request, { repo, sha })
   if (problem) {
     if (operation === 'tag' || event === 'push') throw new Error(problem)
@@ -101,7 +98,14 @@ async function main() {
     return
   }
 
-  if (event === 'push' && refName !== `v${releaseVersion(config, root)}`) throw new Error(`${refName} does not match the release version`)
+  if (event === 'push') {
+    const version = releaseVersion(config, root)
+    if (process.env.GITHUB_REF !== `refs/tags/v${version}` || refName !== `v${version}`) {
+      throw new Error(`${refName} does not match the release version`)
+    }
+    output('version', version)
+  }
+  output('publish', event === 'push')
   if (event === 'workflow_run') {
     const pr = await mergedVersionPR(request, { repo, sha })
     output('version-pr', pr?.number ?? '')
@@ -111,20 +115,8 @@ async function main() {
       entry.isFile() && entry.name.endsWith('.md') && entry.name !== 'README.md')
     output('pending-changesets', pending)
   }
-  if (config.app) output('app-runners', JSON.stringify(config.app.os))
   output('sha', sha)
   output('ready', true)
-}
-
-// The consumer owns the upload implementation. Only check the declared dependency.
-export function requireUploadJobs(workflow, config) {
-  for (const registry of ['pypi', 'rubygems']) {
-    if (!config[registry].length) continue
-    const needs = workflow?.jobs?.[registry]?.needs
-    if (!workflow?.jobs?.release || ![needs].flat().includes('release')) {
-      throw new Error(`Missing ${registry} upload job with needs: release in release.yml. See examples/release-with-pypi.yml`)
-    }
-  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

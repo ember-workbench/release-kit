@@ -16,8 +16,10 @@ inputs:
 outputs:
   ready:
     description: Whether ci.yml passed on the exact main push.
-  app-runners:
-    description: Validated runner matrix for app builds.
+  publish:
+    description: True only for a verified tag push.
+  version:
+    description: Verified tag version without the v prefix.
   sha:
     description: The verified commit SHA.
   version-pr:
