@@ -76,7 +76,9 @@ async function main() {
   execFileSync('git', ['merge-base', '--is-ancestor', sha, mainTip])
 
   if (operation !== 'check' && operation !== 'tag') throw new Error(`Unknown release operation: ${operation}`)
-  if (config.pypi.length) requirePyPIJob(parseWorkflow(readFileSync(join(root, CONFIG), 'utf8')))
+  if (config.pypi.length || config.rubygems.length) {
+    requireUploadJobs(parseWorkflow(readFileSync(join(root, CONFIG), 'utf8')), config)
+  }
   const problem = await verifyMainCI(request, { repo, sha })
   if (problem) {
     if (operation === 'tag' || event === 'push') throw new Error(problem)
@@ -115,10 +117,13 @@ async function main() {
 }
 
 // The consumer owns the upload implementation. Only check the declared dependency.
-export function requirePyPIJob(workflow) {
-  const needs = workflow?.jobs?.pypi?.needs
-  if (!workflow?.jobs?.release || ![needs].flat().includes('release')) {
-    throw new Error('PyPI packages require a pypi upload job with needs: release in release.yml. See examples/release-with-pypi.yml')
+export function requireUploadJobs(workflow, config) {
+  for (const registry of ['pypi', 'rubygems']) {
+    if (!config[registry].length) continue
+    const needs = workflow?.jobs?.[registry]?.needs
+    if (!workflow?.jobs?.release || ![needs].flat().includes('release')) {
+      throw new Error(`Missing ${registry} upload job with needs: release in release.yml. See examples/release-with-pypi.yml`)
+    }
   }
 }
 

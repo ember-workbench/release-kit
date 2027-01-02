@@ -46,3 +46,16 @@ jobs:
       - uses: ember-workbench/release-kit/actions/publish-pypi@RELEASE_KIT_SHA
         with:
           artifact: ${{ needs.release.outputs.pypi-artifact }}
+
+  rubygems:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.rubygems-artifact != '' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: ember-workbench/release-kit/actions/publish-rubygems@RELEASE_KIT_SHA
+        with:
+          artifact: ${{ needs.release.outputs.rubygems-artifact }}
+          owner: ${{ needs.release.outputs.rubygems-owner }}

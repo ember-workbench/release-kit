@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { mergedVersionPR, createVersionTag, requirePyPIJob, verifyMainCI } from '../actions/release-control/index.mjs'
+import { mergedVersionPR, createVersionTag, requireUploadJobs, verifyMainCI } from '../actions/release-control/index.mjs'
 
 const repo = 'ember-workbench/skillsaw'
 const sha = 'a'.repeat(40)
@@ -184,12 +184,16 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.equal(readFileSync(output, 'utf8'), '')
 })
 
-test('the PyPI contract checks the job dependency without inspecting upload steps', () => {
-  const release = {}
-  assert.throws(() => requirePyPIJob({ jobs: { release } }), /upload job/)
-  assert.throws(() => requirePyPIJob({ jobs: { release, pypi: { needs: 'other' } } }), /needs: release/)
-  assert.throws(() => requirePyPIJob({ jobs: { pypi: { needs: 'release' } } }), /upload job/)
-  for (const needs of ['release', ['release', 'review']]) {
-    requirePyPIJob({ jobs: { release, pypi: { needs, steps: [{ run: 'custom-upload' }] } } })
-  }
-})
+for (const registry of ['pypi', 'rubygems']) {
+  test(`${registry} uploads need the release job and can use custom steps`, () => {
+    const config = { pypi: [], rubygems: [], [registry]: [{}] }
+    const check = jobs => requireUploadJobs({ jobs }, config)
+    const release = {}
+    assert.throws(() => check({ release }), /upload job/)
+    assert.throws(() => check({ release, [registry]: { needs: 'other' } }), /needs: release/)
+    assert.throws(() => check({ [registry]: { needs: 'release' } }), /upload job/)
+    for (const needs of ['release', ['release', 'review']]) {
+      check({ release, [registry]: { needs, steps: [{ run: 'custom-upload' }] } })
+    }
+  })
+}

@@ -67,6 +67,12 @@ on:
       pypi-artifact:
         description: Artifact containing unpublished PyPI distributions for the caller to upload.
         value: ${{ jobs.pypi-build.outputs.artifact }}
+      rubygems-artifact:
+        description: Artifact containing unpublished gems for the caller to sign and publish.
+        value: ${{ jobs.rubygems-build.outputs.artifact }}
+      rubygems-owner:
+        description: Account ID for pending RubyGems trusted publishers.
+        value: ${{ jobs.gate.outputs.rubygems-owner }}
 
 permissions: {}
 
@@ -93,6 +99,7 @@ jobs:
       pull-requests: read
     outputs:
       ready: ${{ steps.check.outputs.ready }}
+      rubygems-owner: ${{ inputs.rubygems-owner }}
       sha: ${{ steps.check.outputs.sha }}
       app-runners: ${{ steps.check.outputs.app-runners }}
       version-pr: ${{ steps.check.outputs.version-pr }}
@@ -277,29 +284,6 @@ jobs:
       registry: rubygems
       sha: ${{ needs.gate.outputs.sha }}
       release-inputs: ${{ toJSON(inputs) }}
-
-  rubygems:
-    name: Sign and publish the verified gems
-    needs: rubygems-build
-    if: needs.rubygems-build.outputs.artifact != ''
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.rubygems-build.outputs.artifact }}
-          path: dist/gems
-      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
-        with:
-          ruby-version: '3.4'
-          rubygems: latest
-      - *kit
-      - uses: ./.release-kit/actions/publish-rubygems
-        with:
-          owner: ${{ inputs.rubygems-owner }}
 
   app:
     name: Build and attach verified app artifacts
