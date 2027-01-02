@@ -14,6 +14,10 @@ on:
       node-version:
         type: string
         default: '24'
+      cache:
+        description: Cache the pnpm store for Pages builds.
+        type: boolean
+        default: true
       fetch-depth:
         description: Number of commits to fetch. Use 0 for all history and tags.
         type: number
@@ -22,6 +26,10 @@ on:
         description: Check that the deployed site responds to an HTTP request.
         type: boolean
         default: false
+      verify-path:
+        description: Check this path relative to the deployed site URL.
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -47,7 +55,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ inputs.node-version }}
-          cache: pnpm
+          package-manager-cache: false
+          cache: ${{ inputs.cache && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - name: Build site
         env:
@@ -77,7 +86,7 @@ jobs:
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Verify site
-        if: inputs.verify
+        if: inputs.verify || inputs['verify-path'] != ''
         env:
-          URL: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
+          URL: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}${{ inputs['verify-path'] }}
         run: curl --fail --silent --show-error --location --retry 5 --retry-all-errors --max-time 20 --output /dev/null "$URL"
