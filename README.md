@@ -215,13 +215,15 @@ Some site builds use `git describe` to select source files from a version tag.
 3. Set the path filters for the site.
 4. If necessary, set `build`, `directory` or `node-version` under `jobs.pages.with`.
 5. If the build needs all Git history and tags, set `fetch-depth: 0` under `jobs.pages.with`.
-6. To check the site URL after deployment, set `verify: true`.
+6. To check the site root after deployment, set `verify: true`.
+7. To check a specific page instead, set `verify-path` to a relative path such as `guide/start.md`.
 
 The example deploys from `main` on matching pushes, manual runs and successful releases from version tags.
 A version PR update cannot trigger a deployment.
 A registry failure blocks only the deployment that follows the release.
 A deployment failure does not change the release result.
 
+The build does not restore the package manager cache.
 The workflow uses the `github-pages` environment.
 If deployment fails, the workflow waits 60 seconds before one more attempt.
 

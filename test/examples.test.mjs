@@ -72,6 +72,17 @@ test('Pages defaults to one commit and forwards an explicit zero for full histor
   assert.equal(checkout.with['fetch-depth'], '${{ inputs.fetch-depth }}')
 })
 
+test('Pages builds without a package cache and can verify a guide page after deployment', () => {
+  const pages = parseWorkflow(read('.github/workflows/pages.yml'))
+  const setup = pages.jobs.build.steps.find(step => step.uses?.startsWith('actions/setup-node@'))
+  assert.equal(setup.with['package-manager-cache'], false)
+  assert.ok(!setup.with.cache)
+  assert.equal(pages.on.workflow_call.inputs['verify-path'].default, '')
+  const verify = pages.jobs.deploy.steps.at(-1)
+  assert.equal(verify.if, "inputs.verify || inputs['verify-path'] != ''")
+  assert.ok(verify.env.URL.includes("page_url }}${{ inputs['verify-path'] }}"))
+})
+
 test('Pages owns the release refresh and limits deployment permissions to the deploy job', () => {
   const release = parseWorkflow(read('.github/workflows/release.yml'))
   assert.ok(!release.jobs.pages)
