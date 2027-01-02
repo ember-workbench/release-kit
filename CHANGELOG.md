@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `main` to the release caller's push triggers. The release App now updates version PRs without waiting for CI.
+- New version PRs start as drafts. The CI example runs product tests when you mark them ready for review.
+
+## 0.2.0
+
 - The release workflow now returns `publish`, `sha` and `version`. [Update the caller](README.md#update-an-existing-caller) when you change the kit pin.
 - Consumer jobs call the npm, PyPI, RubyGems and desktop publishing Actions. Python and Ruby builds retain read-only permissions.
 - The Pages workflow accepts `fetch-depth`. The default is `1`. A value of `0` fetches all Git history and tags.

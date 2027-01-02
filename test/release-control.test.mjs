@@ -147,7 +147,7 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.match(mismatch.stderr, /does not match the release version/)
 
   assert.equal(execute('success', 'main', 'workflow_run').status, 0)
-  assert.match(readFileSync(output, 'utf8'), /^pending-changesets=false$/m)
+  assert.doesNotMatch(readFileSync(output, 'utf8'), /pending-changesets/)
   assert.match(readFileSync(output, 'utf8'), /^version-pr=42$/m)
   assert.match(readFileSync(output, 'utf8'), /^publish=false$/m)
   const autoTag = (slug, verified = commit) => execute('success', 'main', 'workflow_run', {
@@ -167,14 +167,21 @@ test('the Action lets an unvendored tagged checkout proceed only when its main C
   assert.equal(tagged.status, 0, tagged.stderr)
   assert.match(tagged.stdout, /Created tag/)
   mkdirSync(join(root, '.changeset'))
+  const prepare = () => {
+    const result = execute('failure', 'main', 'push', { GITHUB_REF: 'refs/heads/main' })
+    assert.equal(result.status, 0, result.stderr)
+    return readFileSync(output, 'utf8')
+  }
+  writeFileSync(join(root, '.changeset', 'README.md'), 'Instructions')
+  assert.match(prepare(), /^pending-changesets=false$/m)
   writeFileSync(join(root, '.changeset', 'pending.md'), 'Pending version bump\n')
-  assert.equal(execute('success', 'main', 'workflow_run').status, 0)
-  assert.match(readFileSync(output, 'utf8'), /^pending-changesets=true$/m)
+  assert.equal(prepare(), 'pending-changesets=true\npublish=false\n')
+  assert.equal(execute('failure', 'main', 'workflow_run').status, 0)
+  assert.equal(readFileSync(output, 'utf8'), 'ready=false\n')
   const newer = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', '-c', 'commit.gpgsign=false',
     'commit-tree', 'HEAD^{tree}', '-p', commit, '-m', 'Newer main')
   git('update-ref', 'refs/remotes/origin/main', newer)
-  assert.equal(execute('success', 'main', 'workflow_run').status, 0)
-  assert.match(readFileSync(output, 'utf8'), /^pending-changesets=false$/m)
+  assert.match(prepare(), /^pending-changesets=false$/m)
   assert.equal(execute('success').status, 0, 'an older green tag may still be retried')
   git('update-ref', 'refs/remotes/origin/main', commit + '^')
   assert.equal(execute('success').status, 1, 'a tag outside main cannot publish')

@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -17,6 +18,7 @@ jobs:
   unit:
     # A fork can use the same branch name. Always test its PRs.
     if: >-
+      github.event.pull_request.draft != true ||
       github.head_ref != 'changeset-release/main' ||
       github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest

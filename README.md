@@ -10,12 +10,12 @@ GitHub Pages uses a separate workflow.
 
 | Goal | Files in the consumer repository |
 | --- | --- |
-| Skip product tests on version PRs | A job condition in your own [ci.yml](examples/ci.yml) |
+| Skip product tests on draft version PRs | A job condition in your own [ci.yml](examples/ci.yml) |
 | Publish releases | [release.yml](examples/release.yml) and an existing `ci.yml` |
 | Deploy a site | [pages.yml](examples/pages.yml) and a site build command |
 
 The consumer repository controls CI. The kit uses the result of `ci.yml` on `main`.
-Each repository decides whether to [skip product tests on version PRs](#ci-and-the-version-pr).
+Each repository decides whether to [skip product tests on draft version PRs](#ci-and-the-version-pr).
 Pages can run independently of CI and releases.
 
 The kit requires GitHub.com. Each caller needs the full commit SHA of a revision in `ember-workbench/release-kit`.
@@ -47,30 +47,35 @@ The [desktop app example](examples/release-app.yml) uses manual tags.
 10. Replace each `RELEASE_KIT_SHA` in the callers with the same full kit commit SHA.
 11. Configure [trusted publishing](#registry-setup) for each registry you use.
 
-The caller uses `workflows: [ci]` to start the release workflow after CI finishes.
-The release gate checks only the latest `ci.yml` run for that exact push to `main`.
-A missing, cancelled or failed run blocks the release.
+Each push to `main` starts release preparation alongside CI.
+If the latest commit contains changesets, the release App opens a draft version PR or updates the existing PR.
+Updates preserve the current draft or ready state.
 
-If changesets remain after CI passes on the latest commit on `main`, the release App opens or updates the version PR.
+The caller uses `workflows: [ci]` to check the merge after CI finishes.
+A missing, cancelled or failed CI run blocks automatic tagging and publication.
 
 ## CI and the version PR
 
 Each consumer repository selects its product tests. The kit uses the CI result to control releases.
 
-### Skip product tests on the version branch
+### Skip product tests on draft version PRs
 
 The [CI example](examples/ci.yml) reserves `changeset-release/main` for version PRs in the consumer repository.
-It uses this optional condition on the product job.
+Add `ready_for_review` to each PR workflow that skips draft version PRs.
+Keep `opened`, `synchronize` and `reopened` in the event list.
+Use this condition on each product job.
 
 ```yaml
 if: >-
+  github.event.pull_request.draft != true ||
   github.head_ref != 'changeset-release/main' ||
   github.event.pull_request.head.repo.full_name != github.repository
 ```
 
 | Event | Result in the example |
 | --- | --- |
-| PR from the local version branch | GitHub skips the product job regardless of the author or files that changed. |
+| Draft PR from the local version branch | GitHub skips the product job. |
+| Mark the version PR ready for review | GitHub runs the product job now and on subsequent updates. |
 | Other PR, including a fork with the same branch name | GitHub runs the product job. |
 | Push to `main`, including a version PR merge | Full CI runs. Each push has a separate concurrency group. |
 
@@ -169,13 +174,13 @@ The new workflow changes the caller inputs. Update the jobs and their kit pins i
 The local tools read literal settings from the caller. They cannot evaluate GitHub Actions expressions.
 
 1. Keep the existing `release.yml` filename, release App and version branch.
-2. Copy the matching example's concurrency settings and jobs.
+2. Copy the matching example's triggers, concurrency settings and jobs.
 3. Move registry settings from `jobs.release.with` to the corresponding build and upload jobs.
 4. Set `version-files` if the existing version manifests differ from `packages/*`.
 5. Retain the existing automatic tagging setting and package lists.
 6. Pin all kit references in the release caller to the same commit SHA.
 
-The next green push to `main` can refresh the existing version PR.
+The next push to `main` can refresh the existing version PR before CI finishes.
 
 ### Local tools
 

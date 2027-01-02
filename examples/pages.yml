@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   pages:
-    # The release workflow also runs after CI to prepare the version PR.
+    # Refresh Pages only after a successful tag run.
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
