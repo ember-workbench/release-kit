@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 200">
+<rect width="540" height="200" rx="10" fill="#f1f5f9"/>
+<g font-family="system-ui,sans-serif" fill="#17314a" font-size="16">
+<text x="24" y="33" font-weight="bold">Biscuit · Version PR</text>
+<path d="M24 50H516" stroke="#bccad6"/>
+<text x="24" y="84">npm manifests</text>
+<text x="24" y="126">Ruby constant and Gemfile.lock</text>
+<text x="24" y="168">Python manifest and uv.lock</text>
+<g fill="#126044" font-family="monospace" font-weight="bold">
+<text x="362" y="84">0.1.0 → 0.2.0</text>
+<text x="362" y="126">0.1.0 → 0.2.0</text>
+<text x="362" y="168">0.1.0 → 0.2.0</text>
+</g></g></svg>
